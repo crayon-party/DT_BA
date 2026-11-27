@@ -1,25 +1,11 @@
 import numpy as np
 import pandas as pd
 from pathlib import Path
+from weather_config import to_level
 
 HERE = Path(__file__).parent
 df = pd.read_csv(HERE / "weather_busan.csv",
                  index_col=0, parse_dates=True)[["wind", "gust", "hs"]]
-
-# v1 level thresholds (kt, m). Waves are off in v1: offshore Hs overstates
-# berth conditions.
-WIND = [19.4, 28, 34]
-GUST = [np.inf, 35, 40]
-HS = [np.inf, np.inf, np.inf]
-
-
-def to_level(x):
-    """x[..., 0:3] = wind kt, gust kt, Hs m  ->  level 0..3."""
-    w, g, h = x[..., 0], x[..., 1], x[..., 2]
-    lv = np.zeros(w.shape, dtype=int)
-    for k in (1, 2, 3):
-        lv[(w >= WIND[k - 1]) | (g >= GUST[k - 1]) | (h >= HS[k - 1])] = k
-    return lv
 
 
 def to_years(d, y0, y1):
@@ -52,6 +38,6 @@ np.save(HERE / "data" / "real_test.npy", test_arr.astype(np.float32))
 
 for name, a in [("train real", train_arr), ("bootstrap", lib),
                 ("valid", valid_arr), ("test", test_arr)]:
-    lv = to_level(a.reshape(-1, 3))
+    lv = to_level(a[..., 0].ravel(), a[..., 1].ravel(), a[..., 2].ravel())
     print(f"{name:11s}", np.round(np.bincount(lv, minlength=4) / lv.size * 100, 2))
 
