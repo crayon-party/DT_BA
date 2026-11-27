@@ -75,11 +75,11 @@ except ImportError:
 # Import MILP (optional)
 # ---------------------------------------------------------------------------
 try:
-    from MILP import build_milp, generate_small_scenario
+    from naval_milp_benchmark import build_milp, generate_small_scenario
     MILP_AVAILABLE = True
 except ImportError:
     MILP_AVAILABLE = False
-    print("[WARN] MILP.py not found — MILP endpoints disabled.")
+    print("[WARN] naval_milp_benchmark.py not found — MILP endpoints disabled.")
 
 
 # ===========================================================================

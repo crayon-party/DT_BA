@@ -55,6 +55,12 @@ sysinfo.txt
 *.png
 *.exr
 
+weather/data/
+__pycache__/
+*.pyc
+venv310/
+
+
 ################
 # Addressables #
 ################

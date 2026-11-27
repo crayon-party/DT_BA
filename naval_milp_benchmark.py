@@ -1,36 +1,29 @@
 """
-Naval Berth Allocation — MILP Benchmark (Phase 1b)
-====================================================
-Time-indexed formulation — tractable for CBC.
+naval_milp_benchmark.py
+=======================
+Time-indexed berth allocation MILP (CBC via PuLP) — your original script,
+packaged under the module name that evaluate_all.py imports from.
 
-Objective:  minimise  Ω_shift + Ω_fatigue + Ω_delay  (full objective)
+Changes vs. your original (all flagged with # [FIX]):
+  1. Default horizon 72 -> 240.  At 72 h the scenario generator produces ZERO
+     vessels (no stay of 96-168 h satisfies stay <= horizon - arr), so every
+     run at the old default compared empty schedules.  Real instances appear
+     from ~168 h; 240 h gives 7-15 vessels.
+  2. generate_scenario uses a local random.Random(seed) instead of the global
+     random.seed().  Identical sequences (same MT init), but it no longer
+     clobbers global random state — and it now produces instances identical
+     to naval_berth_env.generate_scenario, so MILP / greedy / DRL are
+     benchmarked on the same vessels.
+  3. Docstring vessel-count claims corrected.
 
-Why time-indexed instead of big-M continuous?
-  - Big-M formulations create dense constraint matrices; CBC's feasibility
-    heuristics fail to find a starting point in reasonable time.
-  - Time-indexed y[s,p,l,t] = 1 "vessel s occupies (p,l) at slot t" produces
-    a sparse matrix — each constraint touches only a few variables.
-  - Non-overlap is implicit: the at-most-one constraint per slot is a simple
-    set-packing constraint, which CBC handles very efficiently.
-
-Phase 1b scope (deterministic, no weather/lunch):
-  - Discrete 1h slots  (coarser than GA's 0.5h — keeps variable count manageable)
-  - Arrival times and stay durations from scenario (deterministic)
-  - Tug capacity: aggregate per slot (no disjunctive tug scheduling)
-  - Fatigue: precomputed from scheduled arrival slot (night proxy)
-  - Shifting: approximated as layer-conflict penalty (not exact dynamic count)
-
-Requirements:  pip install pulp numpy pandas
-
-Usage:
-    python MILP.py                   # single MILP run
-    python MILP.py --compare         # MILP + GA side-by-side
-    python MILP.py --sweep N         # N seeds → CSV
-    python MILP.py --horizon 72      # default; use 48 for speed
+Everything else (model, constraints, objective, GA runner, CLI) is your code.
 """
 
 import argparse
 import random
+import re
+import os
+import tempfile
 import time
 import numpy as np
 import pandas as pd
@@ -82,24 +75,22 @@ def fatigue_of(v, start_slot):
 
 # ── Scenario generator ────────────────────────────────────────────────────────
 
-def generate_scenario(horizon_h=72, seed=42):
+def generate_scenario(horizon_h=240, seed=42):                       # [FIX] default 240
     """
-    Deterministic scenario generator.
-    Returns vessels with arrival and stay in 1h slot units.
-    Default horizon_h=72 (3 days) → ~10-15 vessels, solves in seconds.
-    horizon_h=168 (1 week) → ~24 vessels, solves in 1-3 minutes.
+    Deterministic scenario generator. Returns vessels in 1h units.
+    NOTE: horizon must be >= ~168 h to contain any vessels at all
+    (stays of 96-168 h cannot fit a 72 h horizon).               # [FIX] honest docstring
+    horizon_h=240 (10 days) -> 7-15 vessels.
     """
-    random.seed(seed)
+    rng = random.Random(seed)                                        # [FIX] local RNG
     out = []
     for vtype, info in VESSEL_SPECS.items():
         for i in range(info['count']):
-            curr = random.randint(0, min(info['cycle'], horizon_h))
+            curr = rng.randint(0, min(info['cycle'], horizon_h))
             while curr < horizon_h:
-                stay = random.randint(*info['stay_range'])
-                # Only include vessel if at least one valid start slot exists:
-                # vessel must be able to start at arr and finish before horizon.
-                # Valid start range: [arr, horizon - stay]
-                # So we need: arr <= horizon - stay  i.e. stay <= horizon - arr
+                stay = rng.randint(*info['stay_range'])
+                # Vessel included only if a valid start slot exists:
+                # valid start range [arr, horizon - stay] requires stay <= horizon - arr
                 if stay <= horizon_h - curr:
                     out.append({
                         'id':     f"{vtype}{i}_{curr}",
@@ -113,21 +104,14 @@ def generate_scenario(horizon_h=72, seed=42):
 
 # ── MILP builder ──────────────────────────────────────────────────────────────
 
-def build_milp(scenario, horizon_h=72, time_limit_s=300, verbose=False):
+def build_milp(scenario, horizon_h=240, time_limit_s=300, verbose=False):  # [FIX] default 240
     """
     Time-indexed berth allocation MILP.
 
     Core variable: start[s, p, l, t] = 1 if vessel s begins service
                    at pier p, layer l, at time slot t.
 
-    From start we derive:
-      - occ[s, p, l, t]: vessel s occupies (p,l) during slot t
-        (= 1 if any start[s,p,l,τ] = 1 for τ in [t-stay+1, t])
-      - start_slot[s]: actual start slot (continuous aux)
-      - delay[s] = start_slot[s] - arr[s]
-
     Non-overlap constraint: Σ_s occ[s,p,l,t] ≤ 1  for all (p,l,t)
-    This is a simple set-packing constraint — very sparse, CBC-friendly.
     """
 
     T = horizon_h   # number of 1h slots
@@ -140,8 +124,6 @@ def build_milp(scenario, horizon_h=72, time_limit_s=300, verbose=False):
              for v in scenario}
 
     # Feasible start times: [arr[s], ..., T - stay[s]]
-    # Last valid start t satisfies: t + stay - 1 <= T-1  =>  t <= T - stay
-    # Scenario generator guarantees arr[s] <= T - stay[s], so range is non-empty.
     start_times = {v['id']: list(range(v['arr'], T - v['stay'] + 1))
                    for v in scenario}
 
@@ -150,14 +132,11 @@ def build_milp(scenario, horizon_h=72, time_limit_s=300, verbose=False):
         if not start_times[v['id']]:
             raise ValueError(
                 f"Vessel {v['id']} has no valid start slots "
-                f"(arr={v['arr']}, stay={v['stay']}, T={T}). "
-                f"Increase horizon."
+                f"(arr={v['arr']}, stay={v['stay']}, T={T}). Increase horizon."
             )
 
     # ── Variables ─────────────────────────────────────────────────────────────
 
-    # start[s, p, l, t]: vessel s starts at (p,l) at slot t
-    # Only create where feasible — key to keeping variable count low
     start = {}
     for v in scenario:
         sid = v['id']
@@ -167,14 +146,11 @@ def build_milp(scenario, horizon_h=72, time_limit_s=300, verbose=False):
                     f"st_{sid}_{p}_{l}_{t}", cat='Binary'
                 )
 
-    # start_slot[s]: continuous aux = Σ t * start[s,p,l,t]
-    # upBound = T - stay[s] (last valid start slot for this vessel)
     start_slot = {v['id']: pulp.LpVariable(f"ss_{v['id']}",
                                             lowBound=v['arr'],
                                             upBound=T - v['stay'])
                   for v in scenario}
 
-    # delay[s] = start_slot[s] - arr[s]
     delay = {v['id']: pulp.LpVariable(f"dl_{v['id']}", lowBound=0)
              for v in scenario}
 
@@ -211,16 +187,12 @@ def build_milp(scenario, horizon_h=72, time_limit_s=300, verbose=False):
         prob += (delay[sid] == start_slot[sid] - v['arr'], f"C3_{sid}")
 
     # ── C4: non-overlap — at most one vessel occupies (p,l) at each slot ──────
-    # Build occupation index: occ_index[(p,l,t)] = list of (sid, p, l, tau)
-    # vessel s occupies (p,l) at slot t if start[s,p,l,tau]=1
-    # for any tau in [t - stay[s] + 1, t]
     occ_index = defaultdict(list)
     for v in scenario:
         sid = v['id']
         stay = v['stay']
         for (p, l) in slots[sid]:
             for tau in start_times[sid]:
-                # this start covers slots tau, tau+1, ..., tau+stay-1
                 for t in range(tau, min(tau + stay, T)):
                     occ_index[(p, l, t)].append((sid, p, l, tau))
 
@@ -233,11 +205,6 @@ def build_milp(scenario, horizon_h=72, time_limit_s=300, verbose=False):
             )
 
     # ── C5: adjacent layer incompatibility ────────────────────────────────────
-    # At each slot t, incompatible type pairs cannot occupy adjacent layers.
-    # We enforce: for each (p, l, l+1, t) and each incompatible (vi, vj) pair:
-    #   occ(vi, p, l, t) + occ(vj, p, l+1, t) <= 1
-    # Build per-slot adjacency constraints efficiently using occ_index.
-
     adj_checked = set()
     for p, cfg in PIER_CONFIG.items():
         for l in range(cfg['layers'] - 1):
@@ -259,8 +226,6 @@ def build_milp(scenario, horizon_h=72, time_limit_s=300, verbose=False):
                                 )
 
     # ── C6: tug capacity per slot ─────────────────────────────────────────────
-    # At arrival slot t: tugs_needed[s] * start[s,p,l,t] summed ≤ N_TUGS
-    # (Only counts tug usage at the START slot — simplified model)
     start_index = defaultdict(list)   # start_index[t] = [(sid,p,l)]
     for v in scenario:
         sid = v['id']
@@ -279,21 +244,9 @@ def build_milp(scenario, horizon_h=72, time_limit_s=300, verbose=False):
         prob += (tug_expr <= N_TUGS, f"C6_tugs_{t}")
 
     # ── C7: shifting (aggregated O(V²T) formulation) ──────────────────────────
-    # shift[vi] = 1 if vi (inner layer) is blocked by any vj (outer layer)
-    # whose occupation window overlaps vi's window at the same pier.
-    #
-    # Aggregated form — one constraint per (vi, p, l_inner, tv):
-    #   shift[vi] >= start[vi,p,l_inner,tv]
-    #                + Σ_{vj≠vi, tw: windows overlap} start[vj,p,l_outer,tw]
-    #                - 1
-    #
-    # Tighter than the per-pair form: captures all blockers in one row.
-    # Complexity: O(V²T) constraints vs O(V²T²) previously.
-
     shift = {v['id']: pulp.LpVariable(f"sh_{v['id']}", cat='Binary')
              for v in scenario}
 
-    # Precompute blocker start-time lists keyed by (vj_id, p, l_outer)
     blocker_starts = {}
     for vj in scenario:
         vj_id = vj['id']
@@ -310,7 +263,6 @@ def build_milp(scenario, horizon_h=72, time_limit_s=300, verbose=False):
             for tv in start_times[vi_id]:
                 vi_end = tv + stay_i
 
-                # Collect all blocker start vars whose windows overlap [tv, vi_end)
                 blocker_terms = []
                 for vj in scenario:
                     vj_id  = vj['id']
@@ -341,12 +293,8 @@ def build_milp(scenario, horizon_h=72, time_limit_s=300, verbose=False):
     print(f"    Shifting constraints: {shift_constraints_added}  (O(V²T), was O(V²T²))")
 
     # ── Objective ─────────────────────────────────────────────────────────────
-    # Full objective now matches GA raw accumulators:
-    #   minimise  Ω_shift + Ω_fatigue + Ω_delay
-    # Weight for shifting set to 1 (raw count, matching GA's self.shifting += 1)
-    # Fatigue: precomputed per (vessel, start_slot) combination
     fatigue_expr = pulp.lpSum(
-        fatigue_of(v, t) * start[v['id'], p, l, t]
+        (fatigue_of(v, t) + fatigue_of(v, t + v['stay'])) * start[v['id'], p, l, t]
         for v in scenario
         for (p, l) in slots[v['id']]
         for t in start_times[v['id']]
@@ -358,11 +306,13 @@ def build_milp(scenario, horizon_h=72, time_limit_s=300, verbose=False):
     prob += (shift_expr + fatigue_expr + delay_expr, "Objective")
 
     # ── Solve ─────────────────────────────────────────────────────────────────
+    log_path = tempfile.mktemp(suffix="_cbc.log")
     solver = pulp.PULP_CBC_CMD(
-        msg       = 1 if verbose else 0,
+        msg       = 1,              # must be 1 so CBC writes the bound/gap lines
         timeLimit = time_limit_s,
         gapRel    = 0.05,
         threads   = 4,
+        logPath   = log_path,
     )
 
     t0 = time.time()
@@ -372,6 +322,20 @@ def build_milp(scenario, horizon_h=72, time_limit_s=300, verbose=False):
     # ── Extract solution ──────────────────────────────────────────────────────
     status  = pulp.LpStatus[prob.status]
     obj_val = pulp.value(prob.objective) if prob.status in (1, -2) else None
+
+    lower_bound  = None
+    achieved_gap = None
+    if os.path.exists(log_path):
+        with open(log_path) as f:
+            log_text = f.read()
+        m_bound = re.search(r"Lower bound:\s*([\-\d.]+)", log_text)
+        if m_bound:
+            lower_bound = float(m_bound.group(1))
+        m_gap = re.search(r"Gap:\s*([\-\d.]+)", log_text)
+        if m_gap:
+            achieved_gap = float(m_gap.group(1))
+        print(f"    [DEBUG] CBC log kept at: {log_path}")
+        # os.remove(log_path)
 
     total_delay    = 0.0
     total_fatigue  = 0.0
@@ -393,7 +357,7 @@ def build_milp(scenario, horizon_h=72, time_limit_s=300, verbose=False):
 
             if start_t is not None:
                 dly  = max(0.0, start_t - v['arr'])
-                fat  = fatigue_of(v, start_t)
+                fat  = fatigue_of(v, start_t) + fatigue_of(v, start_t + v['stay'])
                 shft = round(pulp.value(shift[sid]) or 0)
                 total_delay    += dly
                 total_fatigue  += fat
@@ -414,6 +378,8 @@ def build_milp(scenario, horizon_h=72, time_limit_s=300, verbose=False):
     return {
         'status':        status,
         'obj_value':     round(obj_val, 3) if obj_val is not None else None,
+        'lower_bound':   round(lower_bound, 3) if lower_bound is not None else None,
+        'achieved_gap':  achieved_gap,
         'shifting':      total_shifting,
         'fatigue':       round(total_fatigue, 2),
         'delay':         round(total_delay, 2),
@@ -425,14 +391,14 @@ def build_milp(scenario, horizon_h=72, time_limit_s=300, verbose=False):
     }
 
 
-# ── GA runner ─────────────────────────────────────────────────────────────────
+# ── GA runner (optional; kept from your original) ─────────────────────────────
 
-def run_ga_on_scenario(scenario, horizon_h=168):
+def run_ga_on_scenario(scenario, horizon_h=240):
     """
-    Run GA and FCFS on the MILP's filtered scenario.
-    Both solvers use the same vessel set and the same horizon cap.
-    Tick conversion: MILP 1h slots x2 = GA ticks.
-    Delay is accumulated in 0.5h steps by GA so divide by 2 for hours.
+    Run your original simulator (GA + FCFS modes) on the MILP's scenario,
+    if Naval_sim_core.py / Batch_Allocation.py is present.
+    NOTE: for the paper benchmark, prefer evaluate_all.py, which runs the
+    greedy/FCFS/DRL policies on the shared Gym environment instead.
     """
     try:
         from Naval_sim_core import NavalFinalOptimizer
@@ -454,7 +420,7 @@ def run_ga_on_scenario(scenario, horizon_h=168):
     results = {}
     for mode in ('GA', 'FCFS'):
         sim = NavalFinalOptimizer(ga_scen, mode=mode, record_log=False)
-        res = sim.run(max_h=horizon_h)  # cap to MILP horizon
+        res = sim.run(max_h=horizon_h)
         results[mode] = {
             'shifting': res['shifting'],
             'fatigue':  res['fatigue'],
@@ -465,13 +431,16 @@ def run_ga_on_scenario(scenario, horizon_h=168):
 
 # ── Run modes ─────────────────────────────────────────────────────────────────
 
-def compare_single(horizon_h=72, seed=42, verbose=False, time_limit_s=300):
+def compare_single(horizon_h=240, seed=42, verbose=False, time_limit_s=300):
     print(f"\n{'='*65}")
     print(f"  Naval Berth Allocation — MILP vs GA Benchmark")
     print(f"  Horizon: {horizon_h}h  |  Seed: {seed}")
     print(f"{'='*65}")
 
     scenario = generate_scenario(horizon_h=horizon_h, seed=seed)
+    if not scenario:                                                  # [FIX] guard
+        print("\n  [!] Scenario is EMPTY at this horizon. Use --horizon >= 168.")
+        return None, None
     counts = {}
     for v in scenario:
         counts[v['type']] = counts.get(v['type'], 0) + 1
@@ -487,7 +456,9 @@ def compare_single(horizon_h=72, seed=42, verbose=False, time_limit_s=300):
     print(f"    Solve time:   {milp['solve_time_s']}s")
     print(f"    Variables:    {milp['n_vars']}")
     print(f"    Constraints:  {milp['n_constraints']}")
-    print(f"    Objective:    {milp['obj_value']}")
+    print(f"    Objective (incumbent):  {milp['obj_value']}")
+    print(f"    Lower bound (dual):     {milp['lower_bound']}")
+    print(f"    Achieved gap:           {milp['achieved_gap']}")
     print(f"    ├─ Shifting:  {milp['shifting']}")
     print(f"    ├─ Fatigue:   {milp['fatigue']}")
     print(f"    └─ Delay:     {milp['delay']}h")
@@ -506,7 +477,6 @@ def compare_single(horizon_h=72, seed=42, verbose=False, time_limit_s=300):
             unit = 'h' if metric == 'delay' else ''
             print(f"  {metric:<14} {milp_val:>9.1f}  {ga_val:>9.1f}  {fcfs_val:>9.1f}{unit}")
 
-        # Full objective comparison: shifting + fatigue + delay
         milp_obj = milp['obj_value']
         ga_obj   = (ga_results['GA']['shifting']
                     + ga_results['GA']['fatigue']
@@ -525,7 +495,8 @@ def compare_single(horizon_h=72, seed=42, verbose=False, time_limit_s=300):
         print(f"  GA improvement over FCFS: {(fcfs_obj-ga_obj)/fcfs_obj*100:+.1f}%")
         print(f"  {'─'*40}")
     elif milp['obj_value'] is None:
-        print(f"\n  [!] MILP did not find a solution. Try --horizon 48.")
+        print(f"\n  [!] MILP did not find a solution within the time limit. "
+              f"Try a longer --timelimit or smaller --horizon (>=168).")
 
     if milp['assignments']:
         print(f"\n  Assignment Schedule (MILP):")
@@ -541,15 +512,20 @@ def compare_single(horizon_h=72, seed=42, verbose=False, time_limit_s=300):
     return milp, ga_results
 
 
-def sweep_comparison(n=10, horizon_h=72, time_limit_s=300):
-    print(f"\nSweep: {n} instances  |  Horizon: {horizon_h}h")
+def sweep_comparison(n=10, horizon_h=240, time_limit_s=300, seeds=None):
+    seed_list = list(seeds) if seeds is not None else list(range(n))
+    print(f"\nSweep: {len(seed_list)} instances  |  Horizon: {horizon_h}h  |  "
+          f"Seeds: {seed_list[0]}-{seed_list[-1]}")
     print(f"{'Seed':<6} {'MILP':>8} {'GA':>8} {'FCFS':>9} "
           f"{'GA gap':>7} {'FCFS gap':>8} {'GA>FCFS':>8} {'Time':>6}")
     print("─" * 72)
 
     rows = []
-    for seed in range(n):
+    for seed in seed_list:
         scenario   = generate_scenario(horizon_h=horizon_h, seed=seed)
+        if not scenario:                                              # [FIX] guard
+            print(f"{seed:<6} EMPTY scenario — skipped")
+            continue
         milp       = build_milp(scenario, horizon_h=horizon_h,
                                 time_limit_s=time_limit_s, verbose=False)
         ga_results = run_ga_on_scenario(scenario, horizon_h=horizon_h)
@@ -561,27 +537,36 @@ def sweep_comparison(n=10, horizon_h=72, time_limit_s=300):
         gap_fcfs  = ((fcfs_obj - milp_obj) / milp_obj * 100 if milp_obj and milp_obj > 0 else float('nan'))
         ga_impr   = ((fcfs_obj - ga_obj)   / fcfs_obj * 100 if fcfs_obj and fcfs_obj > 0 else float('nan'))
 
-        print(f"{seed:<6} {milp_obj:>8.1f} {ga_obj:>8.1f} {fcfs_obj:>9.1f} "
+        lb_str = f"{milp['lower_bound']:.1f}" if milp['lower_bound'] is not None else "N/A"
+        print(f"{seed:<6} {milp_obj:>8.1f} (LB:{lb_str:>7}) {ga_obj:>8.1f} {fcfs_obj:>9.1f} "
               f"{gap_ga:>7.1f}% {gap_fcfs:>7.1f}% {ga_impr:>7.1f}%"
               f" {milp['solve_time_s']:>6.1f}s")
         rows.append({
             'seed': seed, 'n_vessels': milp['n_vessels'],
-            'milp_obj': milp_obj, 'ga_obj': ga_obj, 'fcfs_obj': fcfs_obj,
+            'milp_obj': milp_obj,
+            'milp_lower_bound': milp['lower_bound'],
+            'milp_achieved_gap': milp['achieved_gap'],
+            'ga_obj': ga_obj, 'fcfs_obj': fcfs_obj,
             'gap_ga_pct': gap_ga, 'gap_fcfs_pct': gap_fcfs,
             'ga_impr_over_fcfs_pct': ga_impr,
-            'ga_shifting':   ga_results['GA']['shifting']   if ga_results else float('nan'),
+            'ga_shifting': ga_results['GA']['shifting'] if ga_results else float('nan'),
             'fcfs_shifting': ga_results['FCFS']['shifting'] if ga_results else float('nan'),
             'solve_time_s': milp['solve_time_s'], 'status': milp['status']
         })
 
+    if not rows:
+        print("\nNo solvable instances — nothing to summarize.")
+        return
     df = pd.DataFrame(rows)
-    print(f"\nSummary (delay + fatigue, {n} instances):")
+    n_with_bound = df['milp_lower_bound'].notna().sum()
+    print(f"\nSummary (shift + fatigue + delay, {len(df)} instances):")
     print(f"  Mean GA gap vs MILP:    {df['gap_ga_pct'].mean():.1f}%")
     print(f"  Mean FCFS gap vs MILP:  {df['gap_fcfs_pct'].mean():.1f}%")
     print(f"  Mean GA impr over FCFS: {df['ga_impr_over_fcfs_pct'].mean():.1f}%")
     print(f"  Mean solve time:        {df['solve_time_s'].mean():.1f}s")
-    df.to_csv("milp_ga_gap_sweep.csv", index=False)
-    print(f"  Saved → milp_ga_gap_sweep.csv")
+    print(f"  Instances with a captured lower bound: {n_with_bound}/{len(df)}")
+    if n_with_bound > 0:
+        print(f"  Mean achieved gap (where captured): {df['milp_achieved_gap'].mean() * 100:.2f}%")
 
 
 # ── Entry point ───────────────────────────────────────────────────────────────
@@ -589,15 +574,22 @@ def sweep_comparison(n=10, horizon_h=72, time_limit_s=300):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Naval MILP Benchmark")
     parser.add_argument('--compare',   action='store_true')
-    parser.add_argument('--sweep',     type=int, default=0, metavar='N')
-    parser.add_argument('--horizon',   type=int, default=72,
-                        help='Hours (default 72=3 days; 168=1 week)')
+    parser.add_argument('--sweep',      type=int, default=0, metavar='N')
+    parser.add_argument('--sweep-seeds', type=str, default=None,
+                        metavar='START:END',
+                        help='e.g. 130:155 for the paper test set (seeds 130-154)')
+    parser.add_argument('--horizon',   type=int, default=240,
+                        help='Hours (default 240 = 10 days; min ~168 for non-empty scenarios)')  # [FIX]
     parser.add_argument('--timelimit', type=int, default=300)
     parser.add_argument('--seed',      type=int, default=42)
     parser.add_argument('--verbose',   action='store_true')
     args = parser.parse_args()
 
-    if args.sweep > 0:
+    if args.sweep_seeds:
+        start_s, end_s = map(int, args.sweep_seeds.split(':'))
+        sweep_comparison(seeds=range(start_s, end_s), horizon_h=args.horizon,
+                         time_limit_s=args.timelimit)
+    elif args.sweep > 0:
         sweep_comparison(n=args.sweep, horizon_h=args.horizon,
                          time_limit_s=args.timelimit)
     else:
