@@ -1,10 +1,10 @@
 import numpy as np
 
 # v1 thresholds: wind and gust in kt, wave height in m.
-# An np.inf entry switches that criterion off. Waves are off for now.
+# An np.inf entry switches that criterion off. Wave limits (Hs, m): 1.5 / 2.0 / 3.0 (see project note, 7 Dec 2026).
 WIND = [19.4, 28, 34]
 GUST = [np.inf, 35, 40]
-HS = [np.inf, np.inf, np.inf]
+HS = [1.5, 2.0, 3.0]
 
 
 def to_level(w, g, h):

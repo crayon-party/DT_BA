@@ -1,0 +1,52 @@
+====================================================================================================
+Station 22185: 84046 hourly rows; common hours with the series: 84046
+
+=== ERA5 against buoy (hours where both have a value) ===
+  sea level pressure         n   80974 | corr  0.95 | mean buoy  1015.99 ERA5  1016.43 | bias   +0.44 | RMSE   2.84 hPa
+  air temperature (2 m)      n   83356 | corr  0.99 | mean buoy    12.98 ERA5    13.24 | bias   +0.25 | RMSE   1.03 degC
+  sea surface temperature    n   83469 | corr  0.99 | mean buoy    14.43 ERA5    14.20 | bias   -0.23 | RMSE   0.91 degC
+  wave period (mean vs buoy) n   83730 | corr  0.59 | mean buoy     4.95 ERA5     3.83 | bias   -1.12 | RMSE   1.67 s
+    same, ERA5 Hs >= 1.5 m   n    4900 | corr  0.51 | mean buoy     6.55 ERA5     5.54 | bias   -1.01 | RMSE   1.42 s
+
+Sea level pressure, low-pressure hours per year (typhoons and deep lows):
+  < 1000 hPa: buoy   142.9 h/yr  ERA5   151.8 h/yr
+  < 990 hPa: buoy     2.2 h/yr  ERA5     1.9 h/yr
+  < 980 hPa: buoy     0.2 h/yr  ERA5     0.4 h/yr
+  lowest value: buoy 970.9  ERA5 975.5 hPa
+
+Bias by season (ERA5 minus buoy): air temperature, sea temperature, pressure
+  DJF: air +0.47  sea +0.19  pressure +1.36
+  MAM: air +0.29  sea -0.36  pressure +0.22
+  JJA: air +0.11  sea -0.75  pressure -0.00
+  SON: air +0.15  sea +0.03  pressure +0.24
+
+Wave direction (circular; hours with ERA5 Hs >= 0.5 m, n 40769): median |difference| 24 deg; within 45 deg 70%; within 90 deg 81%
+  (assumes both give the direction the waves come from; the buoy definition is not checked)
+
+Buoy only: highest single wave / significant height (Hs >= 0.5 m, n 56971): median 1.60, 5th 1.35, 95th 1.90
+====================================================================================================
+Station 22101: 211686 hourly rows; common hours with the series: 211686
+
+=== ERA5 against buoy (hours where both have a value) ===
+  sea level pressure         n  207326 | corr  0.99 | mean buoy  1016.35 ERA5  1016.46 | bias   +0.11 | RMSE   1.39 hPa
+  air temperature (2 m)      n  206597 | corr  0.98 | mean buoy    12.20 ERA5    12.80 | bias   +0.60 | RMSE   1.95 degC
+  sea surface temperature    n  207161 | corr  0.98 | mean buoy    13.11 ERA5    13.85 | bias   +0.74 | RMSE   1.65 degC
+  wave period (mean vs buoy) n  208879 | corr  0.49 | mean buoy     4.62 ERA5     3.84 | bias   -0.78 | RMSE   1.66 s
+    same, ERA5 Hs >= 1.5 m   n   13339 | corr  0.47 | mean buoy     5.56 ERA5     5.55 | bias   -0.01 | RMSE   1.10 s
+
+Sea level pressure, low-pressure hours per year (typhoons and deep lows):
+  < 1000 hPa: buoy   159.8 h/yr  ERA5   169.7 h/yr
+  < 990 hPa: buoy     3.4 h/yr  ERA5     3.7 h/yr
+  < 980 hPa: buoy     0.3 h/yr  ERA5     0.5 h/yr
+  lowest value: buoy 977.8  ERA5 970.4 hPa
+
+Bias by season (ERA5 minus buoy): air temperature, sea temperature, pressure
+  DJF: air +1.26  sea +0.70  pressure +0.50
+  MAM: air +0.28  sea +0.67  pressure +0.11
+  JJA: air +0.99  sea +2.31  pressure -0.35
+  SON: air -0.17  sea -0.77  pressure +0.19
+
+Wave direction (circular; hours with ERA5 Hs >= 0.5 m, n 103321): median |difference| 58 deg; within 45 deg 41%; within 90 deg 65%
+  (assumes both give the direction the waves come from; the buoy definition is not checked)
+
+Buoy only: highest single wave / significant height (Hs >= 0.5 m, n 92481): median 1.60, 5th 1.35, 95th 1.94

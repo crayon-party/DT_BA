@@ -1,0 +1,18 @@
+station,name_en,name_ko,coast,lat,lon,status,note
+22101,Deokjeokdo,덕적도,west,37.2361,126.0188,to download,
+22102,Chilbaldo,칠발도,west,34.7933,125.7769,to download,
+22185,Incheon,인천,west,37.0917,125.4289,to download,
+22186,Buan,부안,west,35.6586,125.8139,to download,
+22108,Oeyeondo,외연도,west,36.25,125.8,to download,"approx. from KMA address (+-10-15 km), replace with exact"
+22183,Sinan,신안,west,34.6,126.25,to download,"approx. from KMA address (+-10-15 km), replace with exact"
+22103,Geomundo,거문도,south,34.0014,127.5014,to download,
+22104,Geojedo,거제도,south,34.7667,128.9000,have,2000-2025
+22188,Tongyeong,통영,south,34.3917,128.2250,have,2016-2025
+22184,Chujado,추자도,south,33.8,126.2,to download,"approx. from KMA address (+-10-15 km), replace with exact"
+22107,Marado,마라도,south,33.0833,126.0333,to download,
+22187,Seogwipo,서귀포,south,33.1281,127.0228,to download,
+22105,Donghae,동해,east,37.5,130.1,to download,"approx. from KMA address (+-10-15 km), replace with exact"
+22106,Pohang,포항,east,36.3500,129.7833,to download,
+22189,Ulsan,울산,east,35.4,129.85,have,"approx. from KMA address (+-10-15 km), replace with exact"
+22190,Uljin,울진,east,36.7,129.9,to download,"approx. from KMA address (+-10-15 km), replace with exact"
+21229,Ulleungdo,울릉도,east,37.5,131.1,to download,"approx. from KMA address (+-10-15 km), replace with exact; offshore island"

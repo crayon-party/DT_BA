@@ -1,0 +1,96 @@
+====================================================================================================
+Station 22104: 214983 hourly rows; ERA5 hours 2000-2025: 227928
+Common valid hours: wind 210742 (92.5%), gust 205527, Hs 210648
+
+=== Overall (buoy / ERA5) ===
+wind  corr 0.82 | mean buoy 12.09 ERA5 11.34 | p95 22.7/20.5 p99 27.4/24.9 p99.9 33.9/31.6 max 52.9/51.9
+gust  corr 0.84 | mean buoy 16.51 ERA5 17.10 | p95 30.1/30.4 p99 36.5/37.3 p99.9 47.2/49.1 max 71.0/81.6
+Hs    corr 0.81 | mean buoy 0.94 ERA5 0.90 | p95 2.1/1.9 p99 3.1/2.7 p99.9 4.8/4.2 max 11.5/8.3
+
+=== Hours per year at or above each threshold (common valid hours, scaled to 8766 h/yr) ===
+ wind>=19.4: buoy    1095  buoy x1.10    1632  ERA5     639   ERA5/buoy 0.58
+ wind>=28: buoy      69  buoy x1.10     183  ERA5      28   ERA5/buoy 0.41
+ wind>=34: buoy       9  buoy x1.10      22  ERA5       4   ERA5/buoy 0.50
+ gust>=35: buoy     130  ERA5     147   ERA5/buoy 1.13
+ gust>=40: buoy      35  ERA5      46   ERA5/buoy 1.30
+ Hs>=1.5: buoy    1358  ERA5    1056   ERA5/buoy 0.78
+ Hs>=2.0: buoy     557  ERA5     343   ERA5/buoy 0.62
+ Hs>=2.5: buoy     244  ERA5     124   ERA5/buoy 0.51
+ Hs>=3.0: buoy     110  ERA5      51   ERA5/buoy 0.46
+
+=== By period (mean wind kt buoy / ERA5; hours >= 19.4 kt) ===
+ 2000-2005: n= 43509 mean 12.74/11.70; >=19.4 kt hours buoy 6487 ERA5 3516 -> ERA5/buoy 0.54
+ 2006-2011: n= 49125 mean 12.09/11.59; >=19.4 kt hours buoy 6341 ERA5 3533 -> ERA5/buoy 0.56
+ 2012-2017: n= 51271 mean 11.59/11.18; >=19.4 kt hours buoy 5306 ERA5 3663 -> ERA5/buoy 0.69
+ 2018-2025: n= 66837 mean 12.04/11.04; >=19.4 kt hours buoy 8188 ERA5 4654 -> ERA5/buoy 0.57
+
+=== By season (mean wind kt; hours >= 19.4 kt buoy vs ERA5) ===
+ DJF: mean 13.3/12.4; >=19.4: 7778 vs 4790
+ MAM: mean 11.7/11.3; >=19.4: 6581 vs 3887
+ JJA: mean 10.4/10.2; >=19.4: 4130 vs 2505
+ SON: mean 12.8/11.4; >=19.4: 7833 vs 4184
+
+=== Daily cycle (KST hour): mean wind kt, buoy then ERA5 ===
+h       0      1      2      3      4      5      6      7      8      9      10     11     12     13     14     15     16     17     18     19     20     21     22     23
+w    12.16  12.11  12.07  12.09  12.16  12.15  12.18  12.18  12.12  12.08  12.02  11.85  11.75  11.70  11.72  11.87  12.02  12.16  12.28  12.31  12.36  12.33  12.22  12.16
+e_w  11.56  11.52  11.45  11.42  11.42  11.40  11.35  10.28  10.43  10.69  10.87  10.96  11.12  11.34  11.57  11.85  12.07  12.16  12.18  10.91  11.11  11.36  11.53  11.57
+Amplitude (max - min): buoy 0.66 ERA5 1.90
+Gust daily amplitude: buoy 0.68 ERA5 0.92
+Median gust/wind: ERA5 1.49 ; buoy 1.33
+
+=== Weather levels on hours where wind AND gust are valid in both series ===
+Hours: 205527 (90.2% of all)
+ buoy               L1   1103 h/yr  L2   132  L3    35
+ buoy x1.10 wind    L1   1645 h/yr  L2   203  L3    37
+ ERA5               L1    643 h/yr  L2   147  L3    46
+ L1: buoy 25860, ERA5 15080, both 11435 -> ERA5 catches 44% of buoy hours; 76% of ERA5 hours also at buoy
+ L2: buoy 3089, ERA5 3441, both 1739 -> ERA5 catches 56% of buoy hours; 51% of ERA5 hours also at buoy
+ L3: buoy 830, ERA5 1081, both 509 -> ERA5 catches 61% of buoy hours; 47% of ERA5 hours also at buoy
+====================================================================================================
+Station 22189: 84527 hourly rows; ERA5 hours 2000-2025: 227928
+Common valid hours: wind 84361 (37.0%), gust 80809, Hs 84264
+
+=== Overall (buoy / ERA5) ===
+wind  corr 0.76 | mean buoy 12.68 ERA5 11.02 | p95 23.3/20.5 p99 28.0/25.2 p99.9 34.9/33.1 max 56.5/50.9
+gust  corr 0.78 | mean buoy 17.68 ERA5 16.74 | p95 31.7/30.4 p99 38.4/37.5 p99.9 49.3/51.0 max 79.1/78.5
+Hs    corr 0.84 | mean buoy 1.26 ERA5 0.88 | p95 2.7/1.9 p99 3.9/2.7 p99.9 5.9/4.4 max 9.7/7.6
+
+=== Hours per year at or above each threshold (common valid hours, scaled to 8766 h/yr) ===
+ wind>=19.4: buoy    1309  buoy x1.10    1939  ERA5     615   ERA5/buoy 0.47
+ wind>=28: buoy      86  buoy x1.10     223  ERA5      35   ERA5/buoy 0.41
+ wind>=34: buoy      12  buoy x1.10      29  ERA5       7   ERA5/buoy 0.58
+ gust>=35: buoy     196  ERA5     152   ERA5/buoy 0.78
+ gust>=40: buoy      58  ERA5      50   ERA5/buoy 0.85
+ Hs>=1.5: buoy    2731  ERA5    1009   ERA5/buoy 0.37
+ Hs>=2.0: buoy    1343  ERA5     341   ERA5/buoy 0.25
+ Hs>=2.5: buoy     660  ERA5     130   ERA5/buoy 0.20
+ Hs>=3.0: buoy     327  ERA5      62   ERA5/buoy 0.19
+
+=== By period (mean wind kt buoy / ERA5; hours >= 19.4 kt) ===
+ 2000-2005: n=     0 mean nan/nan; >=19.4 kt hours buoy 0 ERA5 0 -> ERA5/buoy 0.00
+ 2006-2011: n=     0 mean nan/nan; >=19.4 kt hours buoy 0 ERA5 0 -> ERA5/buoy 0.00
+ 2012-2017: n= 17219 mean 12.22/10.81; >=19.4 kt hours buoy 2275 ERA5 1121 -> ERA5/buoy 0.49
+ 2018-2025: n= 67142 mean 12.79/11.07; >=19.4 kt hours buoy 10319 ERA5 4801 -> ERA5/buoy 0.47
+
+=== By season (mean wind kt; hours >= 19.4 kt buoy vs ERA5) ===
+ DJF: mean 13.6/12.0; >=19.4: 4211 vs 1639
+ MAM: mean 13.0/10.9; >=19.4: 3631 vs 1638
+ JJA: mean 11.3/9.8; >=19.4: 1661 vs 933
+ SON: mean 12.7/11.3; >=19.4: 3091 vs 1712
+
+=== Daily cycle (KST hour): mean wind kt, buoy then ERA5 ===
+h       0      1      2      3      4      5      6      7      8      9      10     11     12     13     14     15     16     17     18     19     20     21     22     23
+w    12.92  12.85  12.76  12.68  12.74  12.77  12.79  12.76  12.71  12.63  12.47  12.33  12.25  12.19  12.23  12.35  12.48  12.64  12.79  12.92  13.03  13.00  12.99  12.96
+e_w  11.37  11.33  11.26  11.25  11.28  11.27  11.23   9.59   9.79  10.16  10.49  10.67  10.91  11.13  11.36  11.62  11.83  11.95  12.00  10.19  10.42  10.79  11.16  11.32
+Amplitude (max - min): buoy 0.84 ERA5 2.41
+Gust daily amplitude: buoy 0.88 ERA5 0.87
+Median gust/wind: ERA5 1.50 ; buoy 1.37
+
+=== Weather levels on hours where wind AND gust are valid in both series ===
+Hours: 80809 (35.5% of all)
+ buoy               L1   1281 h/yr  L2   197  L3    58
+ buoy x1.10 wind    L1   1907 h/yr  L2   248  L3    59
+ ERA5               L1    600 h/yr  L2   152  L3    50
+ L1: buoy 11811, ERA5 5529, both 4130 -> ERA5 catches 35% of buoy hours; 75% of ERA5 hours also at buoy
+ L2: buoy 1815, ERA5 1405, both 714 -> ERA5 catches 39% of buoy hours; 51% of ERA5 hours also at buoy
+ L3: buoy 539, ERA5 460, both 219 -> ERA5 catches 41% of buoy hours; 48% of ERA5 hours also at buoy
