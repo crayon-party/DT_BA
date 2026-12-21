@@ -1,0 +1,59 @@
+Levels in use (kt, kt, m; inf = criterion off):
+  wind [19.4, 28, 34]  gust [inf, 35, 40]  Hs [1.5, 2.0, 3.0]
+Sets: train 2000-2017, valid 2018-2021, test 2022-2025; bootstrap 500 years, 7-day blocks, seed 42
+Note: spells that run across a block join in the bootstrap are cut or spliced; this check measures how much that matters.
+
+=== level >= 1 ===
+set         years  spells  per yr  mean h  median    p90    p99   max  % hours
+train real     18    2102   116.8    13.3     7.0   34.0   71.0   171    17.73
+bootstrap     500   60997   122.0    12.7     7.0   33.0   67.0   171    17.74
+valid real      4     476   119.0    12.9     8.0   33.0   69.0   107    17.57
+test real       4     471   117.8    12.1     6.0   32.0   63.1   113    16.27
+  KS distance, bootstrap vs train real: 0.011
+  KS distance, bootstrap vs valid real: 0.020
+  KS distance, bootstrap vs test real: 0.051
+
+=== level >= 2 ===
+set         years  spells  per yr  mean h  median    p90    p99   max  % hours
+train real     18     734    40.8    11.1     6.0   26.0   59.0   102     5.16
+bootstrap     500   21530    43.1    10.4     6.0   25.0   56.0   102     5.13
+valid real      4     164    41.0    11.7     6.0   32.0   54.4    93     5.46
+test real       4     162    40.5    10.3     6.0   25.8   51.4    70     4.76
+  KS distance, bootstrap vs train real: 0.020
+  KS distance, bootstrap vs valid real: 0.065
+  KS distance, bootstrap vs test real: 0.069
+
+=== level >= 3 ===
+set         years  spells  per yr  mean h  median    p90    p99   max  % hours
+train real     18     304    16.9     7.6     4.0   18.0   38.9    59     1.46
+bootstrap     500    8590    17.2     7.3     4.0   17.0   39.0    59     1.43
+valid real      4      79    19.8     8.3     5.0   21.0   37.3    42     1.88
+test real       4      65    16.2     6.4     3.0   16.4   28.1    30     1.18
+  KS distance, bootstrap vs train real: 0.016
+  KS distance, bootstrap vs valid real: 0.100
+  KS distance, bootstrap vs test real: 0.154
+
+=== real value inside the spread of equally long bootstrap chunks ===
+(rank = share of chunks at or below the real value; 0.05-0.95 is a comfortable fit)
+set         level        stat    real  boot p5    p50    p95   rank
+train real      1   spells/yr  116.78   118.77 121.56 125.59   0.00
+train real      1      mean h   13.30    12.31  12.72  13.32   0.93
+train real      2   spells/yr   40.78    40.76  43.00  45.96   0.07
+train real      2      mean h   11.09     9.79  10.51  10.96   1.00
+train real      3   spells/yr   16.89    15.51  17.11  18.59   0.41
+train real      3      mean h    7.57     6.63   7.21   7.93   0.78
+valid real      1   spells/yr  119.00   113.30 122.00 131.90   0.27
+valid real      1      mean h   12.94    11.89  12.68  13.70   0.64
+valid real      2   spells/yr   41.00    37.65  43.00  48.20   0.29
+valid real      2      mean h   11.66     9.15  10.42  11.90   0.92
+valid real      3   spells/yr   19.75    13.60  17.25  20.25   0.90
+valid real      3      mean h    8.33     6.13   7.16   9.08   0.90
+test real       1   spells/yr  117.75   113.30 122.00 131.90   0.22
+test real       1      mean h   12.10    11.89  12.68  13.70   0.13
+test real       2   spells/yr   40.50    37.65  43.00  48.20   0.26
+test real       2      mean h   10.29     9.15  10.42  11.90   0.43
+test real       3   spells/yr   16.25    13.60  17.25  20.25   0.37
+test real       3      mean h    6.35     6.13   7.16   9.08   0.17
+
+Saved C/spell_check_waves.csv
+Saved plots in C/

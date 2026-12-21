@@ -37,6 +37,7 @@ BUSAN = (35.0, 129.0)                 # old fixed point, used when no --site is 
 P_AMBIENT = 1010.0      # hPa, Assumed
 RHO = 1.15              # kg/m3, air density, Assumed
 USA_TO_10MIN = 0.93     # 1-min to 10-min, at-sea: Harper et al. 2010, Table 1.2
+HEIGHT_FACTOR = 1.10    # buoy wind sensor (3.6-4.4 m at all KMA stations in the station list) to 10 m; range 1.08-1.12
 GUST_AT_SEA = 1.23      # G(3 s, 600 s), at-sea: Harper et al. 2010, Table 1.1
 GUST_OFF_SEA = 1.38     # G(3 s, 600 s), off-sea (sensitivity)
 # Storm motion is added as a vector times R*r / (R^2 + r^2): 0.5 at the radius of maximum
@@ -260,19 +261,25 @@ def run_field(args):
         print("no storm passes within the selection distance of the site's buoys with data.")
         return
     df = pd.DataFrame(rows)
+    hf = args.height_factor
+    df["buoy_wind_10m"] = df["buoy_wind"] * hf       # buoy_wind / buoy_gust stay raw in the csv
+    df["buoy_gust_10m"] = df["buoy_gust"] * hf
     for a, b_ in (("model_wind", "buoy_wind"), ("model_gust", "buoy_gust"),
                   ("era5_wind", "buoy_wind"), ("era5_gust", "buoy_gust")):
-        df[f"{a.split('_')[0]}/buoy {a.split('_')[1]}"] = df[a] / df[b_]
+        name = f"{a.split('_')[0]}/buoy {a.split('_')[1]}"
+        df[name] = df[a] / (df[b_] * hf)               # buoy brought to 10 m
+        df[name + " raw"] = df[a] / df[b_]             # no height factor
     folder = site.results_dir
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "typhoon_field.csv"
     df.to_csv(path, index=False)
 
     pd.set_option("display.width", 220)
-    show = df[["storm", "buoy", "primary", "km_buoy", "vmax_kt", "buoy_hours", "buoy_wind", "model_wind",
-               "era5_wind", "buoy_gust", "model_gust", "era5_gust", "dt_h"]].round(1)
+    show = df[["storm", "buoy", "primary", "km_buoy", "vmax_kt", "buoy_hours", "buoy_wind_10m", "model_wind",
+               "era5_wind", "buoy_gust_10m", "model_gust", "era5_gust", "dt_h"]].round(1)
     print(f"Site {site.label}: storms within {args.select:.0f} km of a buoy, peak within +-{args.window} h "
-          f"of the closest approach (kt). model = Holland field at the buoy; era5 = site point (reference).")
+          f"of the closest approach (kt). model = Holland field at the buoy; era5 = site point (reference); "
+          f"buoy = peak buoy value x{hf:.2f} (sensor height to 10 m).")
     print(show.to_string(index=False))
     # Selection uses only the distance and the amount of buoy data, not the buoy value (choosing storms by
     # their buoy peak would bias the ratio). Beyond about 100 km the storm field is weak and the real wind is
@@ -290,9 +297,18 @@ def run_field(args):
             print(f"  {name:24s} median {x.median():.2f}   10th-90th percentile {x.quantile(.1):.2f}-{x.quantile(.9):.2f}")
         w25 = ((grp["model/buoy wind"] > 0.75) & (grp["model/buoy wind"] < 1.25)).mean()
         print(f"  model wind within 25% of the buoy in {100 * w25:.0f}% of these pairs")
+        if hf != 1.0:
+            mr = grp["model/buoy wind raw"].replace([np.inf, -np.inf], np.nan).dropna()
+            er = grp["era5/buoy wind raw"].replace([np.inf, -np.inf], np.nan).dropna()
+            w25r = ((grp["model/buoy wind raw"] > 0.75) & (grp["model/buoy wind raw"] < 1.25)).mean()
+            print(f"  raw buoy, no height factor: model wind / buoy wind median {mr.median():.2f}, "
+                  f"ERA5 wind / buoy wind median {er.median():.2f}, model within 25% in {100 * w25r:.0f}%")
     print(f"\nsaved {path.relative_to(HERE)}")
     print("buoy peak uses the quality-controlled hourly values (a sensor that fails in the storm leaves gaps, "
-          "so the buoy peak can be too low); buoy wind is at about 4 m, the model at 10 m.")
+          "so the buoy peak can be too low).")
+    print(f"buoy wind and gust are multiplied by {hf:.2f} to bring them from the sensor height (3.6-4.4 m at all KMA stations "
+          "in the station list) to 10 m, like the model; range of the factor 1.08-1.12. The csv keeps the raw peaks "
+          "(buoy_wind, buoy_gust) and the '... raw' ratios.")
 
 
 # --- mode: radius --------------------------------------------------------------
@@ -411,6 +427,8 @@ def main():
     f.add_argument("--select", type=float, default=200.0, help="storms within this many km of a buoy (default 200)")
     f.add_argument("--window", type=int, default=48, help="hours either side of the closest approach (default 48)")
     f.add_argument("--storms", default=None, help="NAME:YEAR,NAME:YEAR to use a fixed list instead")
+    f.add_argument("--height-factor", type=float, default=HEIGHT_FACTOR,
+                   help="multiply the buoy wind and gust by this (sensor height to 10 m; 1.0 = raw buoy)")
     sub.add_parser("radius", parents=[common], help="fit of the radius of maximum wind")
     args = ap.parse_args()
     {"list": run_list, "field": run_field, "radius": run_radius}[args.mode](args)

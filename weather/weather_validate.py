@@ -1,6 +1,6 @@
 """Validation of the weather model: generator checks and buoy checks in one script.
 
-Two modes (replacing weather_11_buoy_check.py, weather_12_spell_check.py, weather_13_buoy_spells.py):
+Three modes (generator and buoy replace weather_11_buoy_check.py, weather_12_spell_check.py, weather_13_buoy_spells.py):
 
   generator   Does the block bootstrap reproduce how LONG each weather level lasts, not only how
               often it occurs? Compares train real / bootstrap / valid real / test real: spells per
@@ -8,6 +8,12 @@ Two modes (replacing weather_11_buoy_check.py, weather_12_spell_check.py, weathe
               distance (descriptive, not a p-value), and a small-sample check that places the real
               value inside the spread of equally long bootstrap chunks.
               Writes results/spell_check<tag>.csv  (and plots with --plot).
+
+  interannual Does the bootstrap keep the spread BETWEEN years (some years much rougher than others) and the link
+              between neighbouring weeks? Compares the real record with synthetic years for the whole year and for
+              each season, at levels 2 and 3, for several block lengths (--block-days 7,14,28). Rank near 1: the real
+              years are more spread out than the synthetic ones.
+              Writes results/interannual<tag>.csv.
 
   buoy        Buoy vs ERA5 on the same hours, per station.
               stats : wind / gust / Hs statistics, hours per year above each threshold, results by
@@ -17,7 +23,7 @@ Two modes (replacing weather_11_buoy_check.py, weather_12_spell_check.py, weathe
               Writes results/buoy_spells_<stn><tag>.csv  (spells part).
 
 A spell is an unbroken run of hours at or above a level. Levels come from weather_config.py
-(to_level); waves are off there by default and --hs switches them on for this run only.
+(to_level), wave limits included (Hs 1.5 / 2.0 / 3.0 m); --hs replaces the wave limits for this run only.
 
 Site: with --site A the hourly series, the year splits, the buoys and the results folder come from
 sites.json (see weather_sites.py). Without --site the old defaults apply (weather_busan.csv,
@@ -26,6 +32,7 @@ sites.json (see weather_sites.py). Without --site the old defaults apply (weathe
 Run from the weather folder:
     python weather_validate.py generator
     python weather_validate.py generator --hs 1.5,2.0,3.0 --plot --tag waves
+    python weather_validate.py interannual --site A --tag waves
     python weather_validate.py buoy --stn 22104
     python weather_validate.py buoy --stn 22104 --only spells --merge-gap 2 --min-len 2 --tag deb
     python weather_validate.py buoy --site B                   # every buoy assigned to site B
@@ -49,7 +56,8 @@ import weather_config as cfg
 import weather_tools as wt
 
 HERE = Path(__file__).parent
-HEIGHT_FACTOR = 1.10    # buoy sensor (about 4 m) to 10 m, Assumed; shown as a variant in the stats part
+HEIGHT_FACTOR = 1.10    # buoy wind sensor (3.6-4.4 m at all KMA stations in the station list) to 10 m; range 1.08-1.12.
+                        # Default of --height-factor in the spell part; shown beside the raw buoy in the stats part
 
 
 def P(x):
@@ -197,6 +205,118 @@ def run_generator(args, csv, splits, out):
             fig.savefig(out / f"spell_check{suffix}_level{k}.png", dpi=150)
             plt.close(fig)
         print(f"Saved plots in {out.name}/")
+
+
+# =============================================================================================
+# interannual mode
+# =============================================================================================
+SEASON_MONTHS = {"DJF": (12, 1, 2), "MAM": (3, 4, 5), "JJA": (6, 7, 8), "SON": (9, 10, 11)}
+MONTH_DAYS = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)     # the 8760-hour year (no 29 Feb)
+WEEK_H = 7 * 24
+
+
+def season_masks():
+    """Boolean mask over the 8760 hours of a year for each season (DJF = Jan, Feb and Dec of the same year)."""
+    month_of_hour = np.repeat(np.arange(1, 13), np.array(MONTH_DAYS) * 24)
+    return {s: np.isin(month_of_hour, m) for s, m in SEASON_MONTHS.items()}
+
+
+def hours_by_period(flag, masks):
+    """Hours per year at or above a level, for the whole year and each season: dict name -> (years,)."""
+    out = {"year": flag.sum(axis=1).astype(float)}
+    for s, m in masks.items():
+        out[s] = flag[:, m].sum(axis=1).astype(float)
+    return out
+
+
+def weekly_counts(flag):
+    """Hours per week over the first 52 whole weeks of each year: shape (years, 52)."""
+    n_w = flag.shape[1] // WEEK_H
+    return flag[:, :n_w * WEEK_H].reshape(flag.shape[0], n_w, WEEK_H).sum(axis=2).astype(float)
+
+
+def lag1_anomaly(wk):
+    """Correlation of each week with the next one, after removing every week's mean over the years.
+    wk has shape (..., years, weeks); one value per leading index."""
+    an = wk - wk.mean(axis=-2, keepdims=True)
+    a, b = an[..., :-1], an[..., 1:]
+    num = (a * b).sum(axis=(-2, -1))
+    den = np.sqrt((a * a).sum(axis=(-2, -1)) * (b * b).sum(axis=(-2, -1)))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return num / den
+
+
+def run_interannual(args, csv, splits, out):
+    """Does the bootstrap keep the spread between years and the link between neighbouring weeks?"""
+    t0, t1 = splits["train"]
+    s1 = splits["test"][1]
+    df = pd.read_csv(P(csv), index_col=0, parse_dates=True)[["wind", "gust", "hs"]]
+    train_arr = to_years(df, t0, t1)
+    all_arr = to_years(df, t0, s1)
+
+    def level_years(a):
+        a = a.reshape(-1, 3)
+        return cfg.to_level(a[:, 0], a[:, 1], a[:, 2]).reshape(-1, 8760)
+
+    masks = season_masks()
+    real, ref = level_years(train_arr), level_years(all_arr)
+    ny = real.shape[0]
+    blocks = [int(x) for x in str(args.block_days).split(",")]
+    rng = np.random.default_rng(args.seed + 7)
+    print("Levels in use (kt, kt, m; inf = criterion off):")
+    print("  wind", cfg.WIND, " gust", cfg.GUST, " Hs", cfg.HS)
+    print(f"Real record: {ny} training years ({t0}-{t1}); reference: all {all_arr.shape[0]} years ({t0}-{s1}). "
+          f"Synthetic: {args.years} years from the training years, seed {args.seed}.")
+    print("Spread = standard deviation (sd) of the hours per year at or above a level; seasons: DJF = Jan, Feb, Dec.")
+    print(f"syn{ny}y = the sd seen in {args.subsets} random draws of {ny} synthetic years, i.e. what {ny} years of a "
+          f"correct generator would show. rank = share of those draws at or below the real value: near 1 means the real "
+          f"years are more spread out than the synthetic ones, near 0 less; 0.05-0.95 is a comfortable fit.\n")
+    rows = []
+    for bd in blocks:
+        boot = block_bootstrap(train_arr, args.years, bd, args.seed)
+        syn = level_years(boot.reshape(args.years, 8760, 3))
+        del boot
+        draw = rng.random((args.subsets, args.years)).argsort(axis=1)[:, :ny]    # random sets of ny synthetic years
+        print("=" * 100)
+        print(f"blocks of {bd} days")
+        print("=" * 100)
+        for k in (2, 3):
+            real_p = hours_by_period(real >= k, masks)
+            ref_p = hours_by_period(ref >= k, masks)
+            syn_p = hours_by_period(syn >= k, masks)
+            print(f"\nlevel >= {k}: hours per year")
+            print(f"{'period':7s} {'real mean':>9s} {'syn mean':>9s} {'real sd':>8s} {'ref sd':>7s} {'syn sd':>7s} "
+                  f"{'syn/real':>8s} {'syn' + str(ny) + 'y p5':>10s} {'p50':>6s} {'p95':>6s} {'rank':>6s}")
+            for name in ("year", "DJF", "MAM", "JJA", "SON"):
+                r, f, s = real_p[name], ref_p[name], syn_p[name]
+                r_sd, f_sd, s_sd = r.std(ddof=1), f.std(ddof=1), s.std(ddof=1)
+                sub_sd = s[draw].std(axis=1, ddof=1)
+                p5, p50, p95 = np.percentile(sub_sd, [5, 50, 95])
+                ratio = s_sd / r_sd if r_sd > 0 else float("nan")
+                rank = float((sub_sd <= r_sd).mean()) if (r_sd > 0 or sub_sd.max() > 0) else float("nan")   # nan: no hours at all
+                print(f"{name:7s} {r.mean():9.1f} {s.mean():9.1f} {r_sd:8.1f} {f_sd:7.1f} {s_sd:7.1f} "
+                      f"{ratio:8.2f} {p5:10.1f} {p50:6.1f} {p95:6.1f} {rank:6.2f}")
+                rows.append(dict(block_days=bd, level=k, period=name, stat="sd_hours_per_year", real=r_sd,
+                                 reference=f_sd, synthetic=s_sd, p5=p5, p50=p50, p95=p95, ratio=ratio, rank=rank,
+                                 real_mean=r.mean(), syn_mean=s.mean()))
+            lr = float(lag1_anomaly(weekly_counts(real >= k)))
+            lf = float(lag1_anomaly(weekly_counts(ref >= k)))
+            wk_syn = weekly_counts(syn >= k)
+            lsub = lag1_anomaly(wk_syn[draw])
+            ls = float(lag1_anomaly(wk_syn))
+            q5, q50, q95 = np.nanpercentile(lsub, [5, 50, 95])
+            lrank = float(np.nanmean(lsub <= lr))
+            print(f"week-to-week link (correlation of a week's hours with the next week's, seasonal cycle removed): "
+                  f"real {lr:.2f}, reference {lf:.2f}, synthetic {ls:.2f}; syn{ny}y p5/p50/p95 "
+                  f"{q5:.2f}/{q50:.2f}/{q95:.2f}; rank {lrank:.2f}")
+            rows.append(dict(block_days=bd, level=k, period="all", stat="week_lag1_corr", real=lr, reference=lf,
+                             synthetic=ls, p5=q5, p50=q50, p95=q95, ratio=float("nan"), rank=lrank,
+                             real_mean=float("nan"), syn_mean=float("nan")))
+        print()
+    suffix = f"_{args.tag}" if args.tag else ""
+    out.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(rows).to_csv(out / f"interannual{suffix}.csv", index=False)
+    print(f"Saved {out.name}/interannual{suffix}.csv")
 
 
 # =============================================================================================
@@ -450,12 +570,18 @@ def main():
     g.add_argument("--seed", type=int, default=42)
     g.add_argument("--plot", action="store_true", help="save a duration plot per level")
 
+    i = sub.add_parser("interannual", parents=[common], help="spread between years and week-to-week link of the block bootstrap")
+    i.add_argument("--block-days", default="7,14,28", help="comma-separated bootstrap block lengths in days")
+    i.add_argument("--years", type=int, default=500, help="synthetic years to generate")
+    i.add_argument("--seed", type=int, default=42)
+    i.add_argument("--subsets", type=int, default=2000, help="random draws of as many synthetic years as the record has")
+
     b = sub.add_parser("buoy", parents=[common], help="buoy vs ERA5")
     b.add_argument("--stn", default=None, help="comma-separated buoy stations (default: the site's buoys, else 22104)")
     b.add_argument("--only", choices=("both", "stats", "spells", "extras"), default="both")
     b.add_argument("--tol", type=int, default=3, help="hours of timing tolerance for the overlap")
-    b.add_argument("--height-factor", type=float, default=1.0,
-                   help="multiply buoy wind and gust by this in the spell part (1.0 = raw buoy)")
+    b.add_argument("--height-factor", type=float, default=HEIGHT_FACTOR,
+                   help="multiply buoy wind and gust by this in the spell part (sensor height to 10 m; 1.0 = raw buoy)")
     b.add_argument("--merge-gap", type=int, default=0,
                    help="join two spells separated by at most this many hours (buoy AND ERA5)")
     b.add_argument("--min-len", type=int, default=1,
@@ -477,6 +603,8 @@ def main():
 
     if args.mode == "generator":
         run_generator(args, csv, splits, out)
+    elif args.mode == "interannual":
+        run_interannual(args, csv, splits, out)
     else:
         if args.stn:
             stns = [s.strip() for s in args.stn.split(",")]

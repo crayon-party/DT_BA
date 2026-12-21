@@ -1,0 +1,25 @@
+Site E: storms of 2000-2025 within 370 km of the site point: 91; in the training years 2000-2017: 60 (3.33 per year)
+Pool for insertion: 58 storms (all training-year storms)
+  strongest at the site point (modelled 10-min wind, kt): NARI 2007 60 (30 km), EWINIAR 2006 59 (50 km), RUSA 2002 55 (84 km), CHABA 2016 53 (28 km), TEMBIN 2012 50 (71 km)
+  storms within 100 km: 17; peak modelled wind / peak ERA5 wind in the window: median 1.23 (10th-90th 0.17-1.69); ERA5 peaks (medians): wind 30 kt, gust 43 kt, Hs 4.0 m
+  Hs cap 14.7 m (1.25 x the largest Hs in the pool windows, 11.8 m); gust factor cap 1.72 (ERA5 gust / wind, 95th percentile at 30 kt or more)
+
+Background: 500 years, masked, seed 42; real storm hours masked in the training years: 3.6% of hours
+  storm-free years per block position: min 10, median 18, of 18; positions below 5: 0 of 53
+Storms: Poisson, 3.33 per year (observed x 1); 1642 storms in 500 years
+  modelled change: radius scale 1; track shift 0 E, 0 N km + random sd 50 km; date shift +-0 d; window +-48 h; Hs exponent 1.5
+  computing the modelled wind of the changed storms ...
+
+Columns: share of hours at level 0/1/2/3 (%), level-3 spells per year and mean length (h), annual maximum wind, gust (kt) and Hs (m), each as median and largest,
+then the share of years whose annual maximum gust / Hs is above the record of the training years / of 2000-2025.
+At x1.0 without changes a faithful generator puts about 5.3% of years above the record of the 18 training years (1 in 19) and 3.7% above the 2000-2025 record.
+Record (training years / 2000-2025): wind 56.7 / 56.7 kt, gust 90.8 / 90.8 kt, Hs 11.79 / 11.79 m
+set                       L0    L1    L2    L3  sp/yr mean h  wndmd wndmx  gstmd gstmx  Hs md Hs mx   g>trn g>all   H>trn H>all
+real, training years    77.2  12.8   8.1  1.94   12.3   13.8   36.1  56.7   55.3  90.8   5.91 11.79       -     -       -     -
+background (masked)     78.9  12.3   7.5  1.31   11.1   10.4   31.7  35.9   47.2  56.7   4.28  5.68     0.0   0.0     0.0   0.0
++ storms x1             77.6  12.6   8.0  1.85   13.3   12.2   38.6  93.5   57.5 141.7   6.77 14.74     9.6   9.6    13.8  13.8
++ storms x1.1           77.6  12.5   8.0  1.89   13.3   12.4   41.7 101.0   62.1 152.3   7.55 14.74    13.2  13.2    19.4  19.4
++ storms x1.2           77.6  12.5   8.0  1.92   13.4   12.6   44.3 108.4   66.0 162.9   8.53 14.74    18.0  18.0    28.2  28.2
+
+saved in data/E_long: storm_scenario_shift50b_x<intensity>.npy (hours, 3), storm_log_shift50b.csv
+saved in results/E: storm_pool_shift50b.csv, storm_check_shift50b.txt

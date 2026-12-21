@@ -66,3 +66,4 @@ venv310/
 ################
 /ServerData
 /[Aa]ssets/StreamingAssets/aa*
+weather/export/
