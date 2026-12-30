@@ -8,6 +8,7 @@ weather_export.py) and reads the files they write. Two ideas to know:
   scenario  one run of weather_storms.py, known by its tag (v4, shift50b ...) and its strength (1, 1.1, 1.2 ...).
             The tag "default" means files without a tag. "real" is the real ERA5 weather.
 """
+import atexit
 import csv
 import io
 import json
@@ -258,9 +259,10 @@ def scenarios(label):
             continue
         tag = m.group(1) or "default"
         n = np.load(p, mmap_mode="r").shape[0] // HOURS
-        s = found.setdefault(tag, dict(scenario=tag, name=notes.get(tag, {}).get("name", tag), strengths=[], years=n,
+        s = found.setdefault(tag, dict(scenario=tag, name=notes.get(tag, {}).get("name", tag), strengths=[], years=n, made=0.0,
                                        settings=notes.get(tag, {}).get("settings"), preview=tag == PREVIEW_TAG))
         s["strengths"].append(float(m.group(2)))
+        s["made"] = max(s["made"], p.stat().st_mtime)
     for s in found.values():
         s["strengths"].sort()
     return sorted(found.values(), key=lambda s: (s["preview"], s["name"].lower()))
@@ -494,6 +496,7 @@ class Jobs:
 
 
 jobs = Jobs()
+atexit.register(lambda: [jobs.cancel(j.id) for j in list(jobs.all.values()) if not j.ended])     # no script is left running
 
 
 # ------------------------------------------------------------------------------------------------ run a scenario
@@ -634,6 +637,25 @@ def check_inputs(wind_file, wave_file, lat, lon, tracks_file=None):
                 message=None if found == len(hrs) else f"{len(hrs) - found:,} hours are missing. The model needs every hour of {FIRST} to {LAST}")
 
 
+_BUOY = re.compile(r"^(\d+)_(\d{4})\.csv$")
+
+
+def check_buoys(files):
+    """Buoy files as made by weather_10_kma_buoy.py: <station>_<year>.csv. Returns the station numbers."""
+    stations = []
+    for f in files or []:
+        p = Path(f).expanduser()
+        m = _BUOY.match(p.name)
+        if not p.is_file() or not m:
+            raise ModelError("Buoy data: pick files named like 12345_2020.csv")
+        with p.open(encoding="utf-8", errors="replace") as h:
+            if "time_utc" not in h.readline():
+                raise ModelError(f"Buoy data: {p.name} is not a buoy file of the weather model")
+        if m.group(1) not in stations:
+            stations.append(m.group(1))
+    return stations
+
+
 def _years(text, what):
     m = re.fullmatch(r"\s*(\d{4})\s*-\s*(\d{4})\s*", text)
     if not m or not FIRST <= int(m.group(1)) <= int(m.group(2)) <= LAST:
@@ -641,7 +663,8 @@ def _years(text, what):
     return int(m.group(1)), int(m.group(2))
 
 
-def add_site(label, description, lat, lon, wind_file, wave_file, tracks_file=None, build="2000-2017", validate="2018-2021", test="2022-2025"):
+def add_site(label, description, lat, lon, wind_file, wave_file, tracks_file=None, build="2000-2017", validate="2018-2021", test="2022-2025",
+             buoy_files=None):
     if not re.fullmatch(r"[A-Za-z0-9-]{1,12}", label):
         raise ModelError("the label can have up to 12 letters, numbers or hyphens")
     if label.lower() in {x.lower() for x in site_labels()}:
@@ -651,9 +674,11 @@ def add_site(label, description, lat, lon, wind_file, wave_file, tracks_file=Non
         raise ModelError("build, validate and test years must not overlap")
     if y[0][1] - y[0][0] < 9:
         raise ModelError("use at least 10 build years")
+    stations = check_buoys(buoy_files)
     folder = ROOT / "data" / label
     if folder.exists():
-        raise ModelError(f"the folder data/{label} already exists; pick another label", 409)
+        back = " It belongs to a deleted site: put that one back, or" if label in deleted_sites() else ";"
+        raise ModelError(f"the folder data/{label} already exists.{back} pick another label".replace(".;", ";"), 409)
 
     def work(job):
         job.step = "Checking the files"
@@ -668,11 +693,17 @@ def add_site(label, description, lat, lon, wind_file, wave_file, tracks_file=Non
             shutil.copyfile(Path(wave_file).expanduser(), folder / "era5_wav.nc")
             if tracks_file and not TRACKS.exists():
                 shutil.copyfile(Path(tracks_file).expanduser(), TRACKS)
+            for f in buoy_files or []:                                      # shared by all sites, so never replaced
+                to = ROOT / "data" / "kma_api" / Path(f).name
+                to.parent.mkdir(parents=True, exist_ok=True)
+                if not to.exists():
+                    shutil.copyfile(Path(f).expanduser(), to)
             with _lock:
                 d = _read_json(_sites_file(), {"sites": {}})
                 if label in d.setdefault("sites", {}):
                     raise ModelError(f"site {label} already exists", 409)
-                d["sites"][label] = dict(description=description, name="", era5=dict(lat=lat, lon=lon), buoys=[],
+                d["sites"][label] = dict(description=description, name="", era5=dict(lat=lat, lon=lon),
+                                         buoys=[dict(id=b, primary=i == 0) for i, b in enumerate(stations)],
                                          splits=dict(train="%d-%d" % y[0], valid="%d-%d" % y[1], test="%d-%d" % y[2]))
                 _write_json(_sites_file(), d)
                 added = True
@@ -690,6 +721,97 @@ def add_site(label, description, lat, lon, wind_file, wave_file, tracks_file=Non
     return jobs.add(Job("add site", label, work))
 
 
+def draft(label, settings=None):
+    """The scenario settings last saved for a site, before running them. With settings: save them."""
+    with _lock:
+        d = _read_json(LOCAL / "drafts.json", {})
+        if settings is not None:
+            d[label] = settings
+            _write_json(LOCAL / "drafts.json", d)
+        return d.get(label)
+
+
+def save_table(label, rows):
+    """The comparison as a CSV in export/<site>/. Existing files are never replaced."""
+    flat = []
+    for r in rows:
+        x = dict(scenario=r["name"], strength=r["strength"], years=r["years"])
+        x.update({f"level{i}_pct": v for i, v in enumerate(r["level_share_pct"])})
+        x["level3_spells_per_year"] = r["level3_spells_per_year"]
+        for k in ("typical_year", "worst_year"):
+            x.update({f"{k}_{a}": b for a, b in r[k].items()})
+        flat.append(x)
+    out = ROOT / "export" / label
+    out.mkdir(parents=True, exist_ok=True)
+    name, n = f"compare_{label}.csv", 2
+    while (out / name).exists():
+        name, n = f"compare_{label}_{n}.csv", n + 1
+    (out / name).write_text(rows_csv(flat), encoding="utf-8")
+    return f"export/{label}/{name}"
+
+
+# ------------------------------------------------------------------------------------------------ delete a site
+def _own_folders(label, entry):
+    """The folders that belong to this site alone, and only for sites laid out as the app does it. Sites set up by hand
+    (data/A_long, results/) can share folders with other work, so their files are never touched."""
+    if any(k in entry for k in ("data_dir", "series_csv", "results_dir")):
+        return []
+    return [p for p in (ROOT / "data" / label, ROOT / "results" / label) if p.is_dir()]
+
+
+def site_files_mb(label):
+    """Size of the files that can be deleted with a site; None when they have to stay."""
+    entry = _read_json(_sites_file(), {}).get("sites", {}).get(label, {})
+    own = _own_folders(label, entry)
+    return round(sum(f.stat().st_size for p in own for f in p.rglob("*") if f.is_file()) / 1e6) if own else None
+
+
+def delete_site(label, files=False):
+    """Take a site off the list. Its entry is kept in local/, so it can be put back while its files are there."""
+    load_site(label)
+    if any(j.site == label and not j.ended for j in jobs.all.values()):
+        raise ModelError(f"site {label} is busy. Wait until it is done, or stop it", 409)
+    with _lock:
+        d = _read_json(_sites_file(), {"sites": {}})
+        entry = d["sites"][label]
+        own = _own_folders(label, entry)
+        if files and not own:
+            raise ModelError(f"the files of site {label} were not made by the app, so they stay")
+        old = _read_json(LOCAL / "deleted_sites.json", {})
+        if files:
+            old.pop(label, None)
+        else:
+            old[label] = entry
+        _write_json(LOCAL / "deleted_sites.json", old)
+        del d["sites"][label]
+        _write_json(_sites_file(), d)
+        for name in ("drafts.json", "scenarios.json") if files else ():
+            notes = _read_json(LOCAL / name, {})
+            if notes.pop(label, None) is not None:
+                _write_json(LOCAL / name, notes)
+    for p in own if files else []:
+        shutil.rmtree(p)
+
+
+def deleted_sites():
+    """Sites that can be put back."""
+    return [x for x in _read_json(LOCAL / "deleted_sites.json", {}) if x not in site_labels()]
+
+
+def restore_site(label):
+    with _lock:
+        old = _read_json(LOCAL / "deleted_sites.json", {})
+        if label not in old:
+            raise ModelError(f"site {label} cannot be put back", 404)
+        d = _read_json(_sites_file(), {"sites": {}})
+        if label in d.setdefault("sites", {}):
+            raise ModelError(f"site {label} already exists", 409)
+        d["sites"][label] = old.pop(label)
+        d["sites"] = dict(sorted(d["sites"].items()))
+        _write_json(_sites_file(), d)
+        _write_json(LOCAL / "deleted_sites.json", old)
+
+
 # ------------------------------------------------------------------------------------------------ twins
 def _twins_file():
     return LOCAL / "twins.json"
@@ -698,7 +820,7 @@ def _twins_file():
 def _twins():
     d = _read_json(_twins_file(), None)
     if d is None:
-        d = {"berth-twin": dict(name="Berth twin", step_minutes=30, utc_offset=9, limits=None, address=None)}
+        d = {"berth-twin": dict(name="Berth twin", step_minutes=30, utc_offset=9, limits=None)}
         _write_json(_twins_file(), d)
     return d
 
@@ -706,7 +828,7 @@ def _twins():
 def _twin_view(tid, t):
     seen = t.get("last_picked_up")
     return dict(twin=tid, name=t["name"], step_minutes=t["step_minutes"], utc_offset=t["utc_offset"], limits=t.get("limits") or default_limits(),
-                address=t.get("address"), last_sent=t.get("last_sent"), last_picked_up=seen,
+                last_sent=t.get("last_sent"), last_picked_up=seen,
                 connected=bool(seen and time.time() - seen < 120))
 
 
@@ -722,13 +844,11 @@ def get_twin(tid):
     return t
 
 
-def save_twin(name, step_minutes, utc_offset, limits=None, address=None, tid=None):
+def save_twin(name, step_minutes, utc_offset, limits=None, tid=None):
     if step_minutes not in STEPS:
         raise ModelError(f"step_minutes must be one of {', '.join(map(str, STEPS))}")
     if not -12 <= utc_offset <= 14:
         raise ModelError("utc_offset must be -12 to 14")
-    if address and not re.match(r"^https?://[^\s]+$", address):
-        raise ModelError("the address must start with http:// or https://")
     limits = check_limits(limits)
     with _lock:
         d = _twins()
@@ -740,7 +860,7 @@ def save_twin(name, step_minutes, utc_offset, limits=None, address=None, tid=Non
                 raise ModelError(f"{name} is already in the list", 409)
         else:
             get_twin(tid)
-        d[tid] = {**d.get(tid, {}), **dict(name=name, step_minutes=step_minutes, utc_offset=utc_offset, limits=limits, address=address or None)}
+        d[tid] = {**d.get(tid, {}), **dict(name=name, step_minutes=step_minutes, utc_offset=utc_offset, limits=limits)}
         _write_json(_twins_file(), d)
         return _twin_view(tid, d[tid])
 
@@ -768,25 +888,13 @@ def twin_episode(tid, **what):
 
 
 def send(tid, **what):
-    """Put weather ready for a twin. The twin collects it from /twins/<id>/weather; if the twin has an address, it is
-    also sent there."""
-    t = get_twin(tid)
+    """Put weather ready for a twin. The twin collects it from /twins/<id>/weather."""
+    get_twin(tid)
     ep = twin_episode(tid, **what)
     ep["twin"], ep["sent"] = tid, time.time()
     _write_json(LOCAL / "sent" / f"{tid}.json", ep)
     _touch(tid, last_sent=ep["sent"])
-    delivered, problem = False, None
-    if t.get("address"):
-        import urllib.error
-        import urllib.request
-        req = urllib.request.Request(t["address"], data=json.dumps(ep).encode(), headers={"Content-Type": "application/json"}, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=10):
-                delivered = True
-            _touch(tid, last_picked_up=time.time())
-        except (urllib.error.URLError, OSError, ValueError) as e:
-            problem = f"{t['name']} did not answer: {getattr(e, 'reason', e)}"
-    return dict(twin=tid, ready=True, delivered=delivered, problem=problem, steps=ep["steps"], start_local=ep["start_local"], storms=ep["storms"])
+    return dict(twin=tid, ready=True, steps=ep["steps"], start_local=ep["start_local"], storms=ep["storms"])
 
 
 def collect(tid):

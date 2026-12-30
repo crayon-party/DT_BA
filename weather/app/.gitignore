@@ -2,3 +2,6 @@
 local/
 __pycache__/
 .pytest_cache/
+
+# The project skips .png files; the app needs its icons
+!assets/icons/*.png

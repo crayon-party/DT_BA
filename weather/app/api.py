@@ -83,6 +83,7 @@ class SiteIn(SiteFiles):
     build: str = "2000-2017"
     validate_years: str = "2018-2021"
     test: str = "2022-2025"
+    buoy_files: List[str] = Field(default_factory=list, description="optional: <station>_<year>.csv from weather_10_kma_buoy.py")
 
 
 class Limits(BaseModel):
@@ -97,7 +98,6 @@ class TwinIn(BaseModel):
     step_minutes: int = 60
     utc_offset: int = 0
     limits: Optional[Limits] = Field(None, description="leave out to use the model's own limits")
-    address: Optional[str] = Field(None, description="where to send weather; leave out if the twin collects it itself")
 
 
 class PieceIn(BaseModel):
@@ -146,7 +146,21 @@ def check_files(f: SiteFiles):
 @app.post("/sites", tags=["Sites"], status_code=202, dependencies=LOCAL)
 def add_site(s: SiteIn):
     """Add a site from its files. Returns a job; ask /jobs/{job} how it is going."""
-    return m.add_site(s.label, s.description, s.latitude, s.longitude, s.wind_file, s.wave_file, s.tracks_file, s.build, s.validate_years, s.test)
+    return m.add_site(s.label, s.description, s.latitude, s.longitude, s.wind_file, s.wave_file, s.tracks_file, s.build, s.validate_years, s.test,
+                      s.buoy_files)
+
+
+@app.delete("/sites/{site}", tags=["Sites"], status_code=204, dependencies=LOCAL)
+def delete_site(site: str, files: bool = Query(False, description="also delete its files; only for sites added with the app")):
+    """Take a site off the list. Without `files` it can be put back."""
+    m.delete_site(site, files)
+
+
+@app.post("/sites/{site}/restore", tags=["Sites"], dependencies=LOCAL)
+def restore_site(site: str):
+    """Put a deleted site back."""
+    m.restore_site(site)
+    return m.site_info(site, numbers=False)
 
 
 # ---------------------------------------------------------------------------------------------- scenarios
@@ -250,13 +264,19 @@ def cancel_job(job: str):
     return m.jobs.cancel(job)
 
 
+def protect():
+    """Answer only to localhost, so a web page cannot reach the API under another name."""
+    if app.middleware_stack is None and not any(x.cls is TrustedHostMiddleware for x in app.user_middleware):
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+
+
 def main():
     ap = argparse.ArgumentParser(description="Weather API for any digital twin")
     ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 lets other computers on the network read weather")
     ap.add_argument("--port", type=int, default=8100)
     args = ap.parse_args()
     if args.host in ("127.0.0.1", "localhost"):
-        app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])     # not reachable through a web page's own address
+        protect()
     print(f"Weather API on http://localhost:{args.port}   (docs: http://localhost:{args.port}/docs)")
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 

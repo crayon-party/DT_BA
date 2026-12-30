@@ -1,0 +1,22 @@
+Site C: storms of 2000-2025 within 370 km of the site point: 87; in the training years 2000-2017: 59 (3.28 per year)
+Pool for insertion: 3 storms (named: RUSA:2002,BOLAVEN:2012,MAYSAK:2020)
+  strongest at the site point (modelled 10-min wind, kt): RUSA 2002 64 (12 km), MAYSAK 2020 52 (63 km), BOLAVEN 2012 25 (229 km)
+  storms within 100 km: 2; peak modelled wind / peak ERA5 wind in the window: median 1.13 (10th-90th 1.05-1.21); ERA5 peaks (medians): wind 52 kt, gust 74 kt, Hs 5.6 m
+  Hs cap 8.2 m (1.25 x the largest Hs in the pool windows, 6.6 m); gust factor cap 1.69 (ERA5 gust / wind, 95th percentile at 30 kt or more)
+
+Background: 20 years, masked, seed 42; real storm hours masked in the training years: 3.6% of hours
+  storm-free years per block position: min 9, median 18, of 18; positions below 5: 0 of 53
+Storms: exactly 1 per year; 20 storms in 20 years
+  modelled change: radius scale 1; track shift 0 E, 0 N km + random sd 0 km; date shift +-0 d; window +-48 h; Hs exponent 1.5
+
+Columns: share of hours at level 0/1/2/3 (%), level-3 spells per year and mean length (h), annual maximum wind, gust (kt) and Hs (m), each as median and largest,
+then the share of years whose annual maximum gust / Hs is above the record of the training years / of 2000-2025 (by more than the printed resolution).
+A resampler can replay the record but not beat it, so at x1.0 without changes this should be about 0%; larger shares come from the changed storms.
+Record (training years / 2000-2025): wind 52.4 / 52.4 kt, gust 77.5 / 77.5 kt, Hs 6.56 / 6.56 m
+set                       L0    L1    L2    L3  sp/yr mean h  wndmd wndmx  gstmd gstmx  Hs md Hs mx   g>trn g>all   H>trn H>all
+real, training years    82.3  12.6   3.7  1.46   16.9    7.6   39.9  52.4   56.3  77.5   4.06  6.56       -     -       -     -
+background (masked)     83.5  12.0   3.5  1.02   16.1    5.5   33.4  37.1   50.0  57.1   3.10  3.77     0.0   0.0     0.0   0.0
++ storms x1             82.9  12.1   3.6  1.38   17.4    6.9   50.8  52.4   73.0  77.5   6.09  6.56     0.0   0.0     0.0   0.0
+
+saved in data/C_long: storm_scenario_preview_x<intensity>.npy (hours, 3), storm_log_preview.csv
+saved in results/C: storm_pool_preview.csv, storm_check_preview.txt

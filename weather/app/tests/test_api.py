@@ -104,3 +104,39 @@ def test_bad_requests_say_why():
               c.post("/sites/T/scenarios", json=dict(storms="named")), c.post("/sites", json=dict(label="T", latitude=1, longitude=1, wind_file="a", wave_file="b")),
               c.post("/twins", json=dict(name="x", limits=dict(wind_kt=[30, 20, 10], gust_kt=[None] * 3, hs_m=[None] * 3)))):
         assert 400 <= r.status_code < 500 and r.json()["error"]
+
+
+def test_buoy_files_and_saved_settings():
+    import model as m
+    good, bad = TMP / "12345_2020.csv", TMP / "notes.csv"
+    good.write_text("time_kst,time_utc,wind\n")
+    bad.write_text("x\n")
+    assert m.check_buoys([good]) == ["12345"]
+    try:
+        m.check_buoys([bad])
+        raise AssertionError("a wrong file was accepted")
+    except m.ModelError:
+        pass
+    m.draft("T", dict(years=7))
+    assert m.draft("T") == dict(years=7)
+    rows = m.compare("T", [("v4", 1.0)])
+    assert m.save_table("T", rows) != m.save_table("T", rows)
+
+
+def test_delete_a_site_and_put_it_back():
+    before = (TMP / "sites.json").read_text()
+    entry = dict(SITE, description="hand made", data_dir="data/T", series_csv="data/T/weather.csv", results_dir="results/T")
+    d = json.loads(before)
+    d["sites"].update(H=entry, N=SITE)                                   # H: set up by hand; N: laid out as the app does it
+    (TMP / "sites.json").write_text(json.dumps(d))
+    for x in ("data/N", "results/N"):
+        (TMP / x).mkdir(parents=True)
+        (TMP / x / "file.txt").write_text("x")
+    assert c.delete("/sites/H?files=true").status_code == 400           # files of a hand-made site always stay
+    assert c.delete("/sites/H").status_code == 204 and c.get("/sites/H").status_code == 404
+    assert (TMP / "data/T/weather.csv").exists()
+    assert c.post("/sites/H/restore").status_code == 200 and json.loads((TMP / "sites.json").read_text())["sites"]["H"] == entry
+    assert c.delete("/sites/N?files=true").status_code == 204
+    assert not (TMP / "data/N").exists() and not (TMP / "results/N").exists() and c.post("/sites/N/restore").status_code == 404
+    assert c.get("/sites/T").status_code == 200 and (TMP / "data/T/weather.csv").exists()
+    (TMP / "sites.json").write_text(before)
