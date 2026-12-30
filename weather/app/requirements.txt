@@ -1,0 +1,5 @@
+# On top of what the weather scripts need: numpy, pandas, scipy, xarray, h5netcdf, h5py
+fastapi>=0.110
+uvicorn>=0.27
+pydantic>=2
+# only for the tests: pytest, httpx

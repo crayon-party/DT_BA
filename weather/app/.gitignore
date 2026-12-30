@@ -1,0 +1,4 @@
+# The app's own notes on this computer: twins, scenario names, cached numbers, sent weather
+local/
+__pycache__/
+.pytest_cache/
