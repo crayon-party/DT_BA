@@ -19,6 +19,7 @@ import parts as ui              # noqa: E402
 from parts import C, T, btn, drawing, entry, field, gap, line_row, ok, pair, panel, select, seg   # noqa: E402
 
 PORT = 8100
+LEVELS = ("0 | Clear", "1 | Light", "2 | Moderate", "3 | Storm")   # the same four names as in the berth twin
 TABS = [("Input", "route-import-iec"), ("Sites", "chart"), ("Scenario", "simulation"), ("Results", "wind"), ("Connect", "router")]
 MONTHS = [("Jan", 31), ("Feb", 28), ("Mar", 31), ("Apr", 30), ("May", 31), ("Jun", 30), ("Jul", 31), ("Aug", 31), ("Sep", 30), ("Oct", 31), ("Nov", 30), ("Dec", 31)]
 LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
@@ -420,7 +421,7 @@ class Window:
             ft.Row([number("Strongest wind", f"{w['wind_kt']:.1f}", "kt"), number("Strongest gust", f"{w['gust_kt']:.1f}", "kt"), number("Highest waves", f"{w['hs_m']:.2f}", "m"),
                     number("Storms", f"{i.get('storms_per_year', 0):.2f}", "/ year")], spacing=12),
             ui.shares(sh, 24),
-            ft.Row([T(f"{n} {v:.1f} %", 12) for n, v in zip(("Clear", "Level 1", "Level 2", "Level 3"), sh)] + [gap(), ok("Data files ready") if i["ready"] else T("A data file is missing", 12, 6, "bad")], spacing=16)])
+            ft.Row([T(f"{n} {v:.1f} %", 12) for n, v in zip(LEVELS, sh)] + [gap(), ok("Data files ready") if i["ready"] else T("A data file is missing", 12, 6, "bad")], spacing=16)])
         st = i["storms"]
         w_ = 100
         rows = [line_row([head_cell_left("Storm"), ui.head_cell("Closest", w_), ui.head_cell("Wind (kt)", w_), ui.head_cell("Gust (kt)", w_), ui.head_cell("Waves (m)", w_)], 30, True)]
@@ -751,7 +752,7 @@ class Window:
             for i, j, lv in bands:
                 x, ww = x0 + i * px, (j - i) * px
                 out.append(ui.rect(x, 28, ww, 26, f"l{lv}" if lv else "section"))
-                s = (f"Level {lv}" if lv else "Clear") if ww > 48 else str(lv) if ww > 11 else ""
+                s = LEVELS[lv] if ww > 7.4 * len(LEVELS[lv]) + 8 else str(lv) if ww > 11 else ""
                 if s:
                     out.append(ui.label(x + ww / 2, 41, s, 12, 6, f"o{lv}" if lv else "soft", "center"))
             for i, j, name in runs(lambda r: r["storm"]):
@@ -946,9 +947,12 @@ class Window:
                 self.save_twin(t, limits=new)
             v = t["limits"][key][i]
             return entry("Off" if v is None else f"{v:g}" if key != "hs_m" else f"{v:.1f}", on_done=done, expand=True, right=True)
-        rows = [ft.Row([ft.Container(T(f"Level {i + 1}", 13, 6, f"o{i + 1}"), bgcolor=C[f"l{i + 1}"], border_radius=4, height=26, padding=ft.Padding.symmetric(horizontal=8), alignment=ft.Alignment.CENTER_LEFT, expand=True)] +
-                       [limit(k, i) for k in ("wind_kt", "gust_kt", "hs_m")], spacing=10, height=46) for i in range(3)]
-        head = ft.Row([T("Level", 12, 6, "soft", expand=True)] + [T(x, 12, 6, "soft", expand=True, text_align=ft.TextAlign.RIGHT) for x in ("Wind (kt)", "Gust (kt)", "Waves (m)")], spacing=10)
+        def chip(i):
+            return ft.Container(T(LEVELS[i], 13, 6, f"o{i}" if i else "text", no_wrap=True), bgcolor=C[f"l{i}"] if i else C["section"], border_radius=4, height=26, width=104,
+                                padding=ft.Padding.symmetric(horizontal=8), alignment=ft.Alignment.CENTER_LEFT)
+        rows = [ft.Row([chip(0), T("Below all Level 1 limits", 13, c="soft", expand=True, text_align=ft.TextAlign.RIGHT)], spacing=8, height=44)] + \
+               [ft.Row([chip(i + 1)] + [limit(k, i) for k in ("wind_kt", "gust_kt", "hs_m")], spacing=8, height=44) for i in range(3)]
+        head = ft.Row([T("Level", 12, 6, "soft", width=104)] + [T(x, 12, 6, "soft", expand=True, text_align=ft.TextAlign.RIGHT) for x in ("Wind (kt)", "Gust (kt)", "Waves (m)")], spacing=8)
 
         def remove(e):
             def yes(e):
