@@ -104,12 +104,13 @@ _weather: Optional[Dict[str, Any]] = None
 _weather_seen: Any = None        # when the last week that was looked at was sent
 _weather_asked: float = 0.0      # when the app was last asked
 _app_on: bool = False            # did the app answer the last time
+_week_there: bool = False        # and is the week above still in it: only then a new scenario uses it
 WEATHER_EVERY_S = 2.0
 
 
 def refresh_weather(now: bool = False) -> None:
     """Pick up a newly sent week from the weather app, if there is one. Without the app nothing changes."""
-    global _weather, _weather_seen, _weather_asked, _app_on
+    global _weather, _weather_seen, _weather_asked, _app_on, _week_there
     if not now and time.time() - _weather_asked < WEATHER_EVERY_S:
         return
     _weather_asked = time.time()
@@ -117,13 +118,14 @@ def refresh_weather(now: bool = False) -> None:
         week = weather_link.fetch(timeout=1)
         _app_on = True
         sent = week.get("sent") if isinstance(week, dict) else None
-        if sent == _weather_seen:
-            return
-        _weather_seen = sent
-        _weather = weather_link.check(week)
-        log_weather()
+        if sent != _weather_seen:
+            _weather_seen = sent
+            _week_there = False
+            _weather = weather_link.check(week)
+            log_weather()
+        _week_there = _weather is not None and _weather.get("sent") == sent
     except weather_link.NothingThere as e:
-        _app_on = e.app_on
+        _app_on, _week_there = e.app_on, False
     except weather_link.WeatherError as e:
         print(f"[naval-api] WEATHER | not used: {e}")
 
@@ -331,7 +333,7 @@ def snapshot_to_dict(sim: NavalFinalOptimizer, session_id: str = "",
         },
         "berths":  berths,
         "vessels": vessels,
-        "tugs":    [int(f <= sim.t and sim.weather_level < 3) for f in sim.tug_free_time],   # 1: ready
+        "tugs":    [int(sim.weather_level < 3 and not 0 < sim.t <= f) for f in sim.tug_free_time],   # 1: ready, 0: at work in the last half hour, or stopped
     }
 
 
@@ -345,15 +347,18 @@ class Session:
     def __init__(self, session_id: str, scenario: List[Dict], horizon_h: int,
                  seed: int, mode: str,
                  alpha: float = 0.25, beta: float = 0.25,
-                 gamma: float = 0.25, delta: float = 0.25):
+                 gamma: float = 0.25, delta: float = 0.25,
+                 weather: Optional[Dict[str, Any]] = None):
+        """weather: a week from the weather app; without it, weather is random."""
         self.session_id = session_id
         self.scenario   = scenario
         self.horizon_h  = horizon_h
         self.seed       = seed
         self.mode       = mode
-        self.sim        = make_sim(scenario, mode, horizon_h, seed, weather=_weather)
-        self.weather    = _weather if getattr(self.sim, "weather", None) else None
+        self.sim        = make_sim(scenario, mode, horizon_h, seed, weather=weather)
+        self.weather    = weather if getattr(self.sim, "weather", None) else None
         self.refused    = None
+        self.known_week = _weather           # only a week sent after this moment changes the run
         self.seen: List[int] = []            # the level of every half hour so far
         self.weather_version = 0             # goes up when the weather ahead changes
         self.sim.alpha  = alpha
@@ -378,7 +383,8 @@ class Session:
             for i in range(t, min(end, t + self.sim.weather_rem)):
                 ahead[i] = self.sim.weather_level
         return {"version": self.weather_version, "levels": (self.seen + ahead[len(self.seen):])[:end],
-                "storms": [{"storm": s["storm"], "tick": s["closest_step"], "max_level": s["max_level"]}
+                "storms": [{"storm": s["storm"], "tick": s["closest_step"], "max_level": s["max_level"],
+                            **weather_link.peak(self.weather, s["closest_step"])}
                            for s in self.weather["storms"] if 0 <= s["closest_step"] < end] if self.weather else []}
 
     def set_weights(self, alpha: float, beta: float, gamma: float, delta: float):
@@ -390,11 +396,11 @@ class Session:
 
     def follow_weather(self):
         """A running simulation goes on in a newly sent week, from its current half hour."""
-        if _weather is None or self.weather is _weather or not hasattr(self.sim, "use_weather"):
+        if _weather is None or self.known_week is _weather or not hasattr(self.sim, "use_weather"):
             return
         try:
             self.sim.use_weather(weather_link.levels(_weather))
-            self.weather = _weather
+            self.weather = self.known_week = _weather
             self.weather_version += 1
             print(f"[naval-api] SESSION {self.session_id[:8]}... | new weather from hour {self.sim.t / 2:g}")
         except ValueError as e:
@@ -447,6 +453,8 @@ class UnityState(BaseModel):
                                                    description="Destroy and recreate session")
     session_id:       Optional[str]        = Field(None,
                                                    description="Reuse this ID (or new UUID)")
+    same_weather_as:  Optional[str]        = Field(None,
+                                                   description="Reset: the session to repeat, with the same weather, also when the weather app is closed")
 
 
 class StepRequest(BaseModel):
@@ -541,7 +549,7 @@ def health():
         "version":     "2.1.0",
         "milp":        MILP_AVAILABLE,
         "rl":          RL_AVAILABLE,
-        "weather":     "app" if _weather else "random",
+        "weather":     "app" if _week_there else "random",
         "sessions":    len(_sessions),
         "uncertainty": _uncertainty,
     }
@@ -590,6 +598,8 @@ def init_scenario(state: UnityState):
                 "state": _sessions[sid].snapshot()}
 
     refresh_weather(now=True)
+    before = _sessions.get(state.same_weather_as or "")
+    weather = before.weather if before else _weather if _week_there else None
     scenario = state.scenario if state.scenario else build_scenario(
         state.horizon_h, state.seed, state.vessel_counts)
 
@@ -600,6 +610,7 @@ def init_scenario(state: UnityState):
             horizon_h=state.horizon_h,
             seed=state.seed,
             mode=mode_name(state.mode),
+            weather=weather,
         )
     except ValueError as e:
         raise HTTPException(400, str(e))
@@ -683,12 +694,13 @@ def collect_weather(twin: str = Query("berth-twin", pattern="^[a-z0-9-]+$", desc
     Not needed normally: the twin picks up a newly sent week by itself, for new and running simulations.
     Use it to load the same week again after DELETE /weather.
     """
-    global _weather, _weather_seen
+    global _weather, _weather_seen, _week_there
     try:
         _weather = weather_link.collect(twin)
     except weather_link.WeatherError as e:
         raise HTTPException(409, str(e))
     _weather_seen = _weather.get("sent")
+    _week_there = True
     log_weather()
     return {"ok": True, "weather": weather_link.summary(_weather)}
 
@@ -702,8 +714,8 @@ def get_weather():
 @app.delete("/weather", tags=["Weather app"])
 def forget_weather():
     """Back to random weather for new simulations, until a new week is sent."""
-    global _weather
-    _weather = None
+    global _weather, _week_there
+    _weather, _week_there = None, False
     return {"ok": True, "source": "random"}
 
 
@@ -882,7 +894,7 @@ def run_full(req: RunFullRequest):
     scenario = req.vessels or build_scenario(req.horizon_h, req.seed)
 
     def _run(mode: str) -> Dict[str, Any]:
-        sim = make_sim(scenario, mode, req.horizon_h, req.seed, weather=_weather)
+        sim = make_sim(scenario, mode, req.horizon_h, req.seed, weather=_weather if _week_there else None)
         t0  = time.time()
         sim.run(max_h=req.horizon_h)
         return {

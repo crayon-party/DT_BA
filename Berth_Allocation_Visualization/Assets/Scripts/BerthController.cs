@@ -386,7 +386,8 @@ public class BerthController : AllocatorAPIClient
             seed: Seed,
             mode: Mode,
             forceRecalc: true,
-            vesselCountsJson: _vesselCounts
+            vesselCountsJson: _vesselCounts,
+            sameWeatherAs: SessionId
         ));
         Debug.Log("[BerthController] Reset complete — restarting.");
         StartAutoStep(playbackInterval);

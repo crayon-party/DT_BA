@@ -35,6 +35,7 @@
                         <ui:VisualElement name="feed-dot" class="dot dot-idle" />
                     </ui:VisualElement>
                 </ui:VisualElement>
+                <ui:VisualElement name="alert" class="alert"><VectorIcon name="alert-icon" icon="bell" class="feed-icon soft" /><ui:Label name="alert-text" text="No alerts" class="feed-name" /></ui:VisualElement>
                 <ui:VisualElement name="palette" class="flat-button"><VectorIcon icon="palette" class="icon soft" /></ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
@@ -61,6 +62,50 @@
 
         <!-- The port: the 3D camera shows here -->
         <ui:VisualElement name="port" class="port" picking-mode="Ignore">
+            <!-- Left panels, filled by BerthTwinPanels.cs. They start closed, so piers 1 and 2 stay in view -->
+            <ui:VisualElement name="left" class="left" picking-mode="Ignore">
+                <ui:VisualElement class="panel left-panel left-long">
+                    <ui:VisualElement name="vessels-head" class="panel-head">
+                        <VectorIcon icon="vessel" class="panel-icon strong" />
+                        <ui:Label text="Vessels" class="panel-title" />
+                        <ui:Label name="vessels-now" text="" class="small panel-now" />
+                        <VectorIcon name="vessels-arrow" icon="chevron-down" class="icon strong" />
+                    </ui:VisualElement>
+                    <ui:VisualElement name="vessels-body" class="panel-body vessels-body hidden">
+                        <ui:ScrollView name="vessel-list" class="vessel-list" horizontal-scroller-visibility="Hidden" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+                <ui:VisualElement class="panel left-panel">
+                    <ui:VisualElement name="tugs-head" class="panel-head">
+                        <VectorIcon icon="tug" class="panel-icon strong" />
+                        <ui:Label text="Tugs" class="panel-title" />
+                        <ui:Label name="tugs-now" text="" class="small panel-now" />
+                        <VectorIcon name="tugs-arrow" icon="chevron-down" class="icon strong" />
+                    </ui:VisualElement>
+                    <ui:VisualElement name="tugs-body" class="panel-body hidden"><ui:VisualElement name="tug-list" class="tug-list" /></ui:VisualElement>
+                </ui:VisualElement>
+                <ui:VisualElement class="panel left-panel">
+                    <ui:VisualElement name="who-head" class="panel-head">
+                        <VectorIcon icon="wind" class="panel-icon strong" />
+                        <ui:Label text="Who can move" class="panel-title" />
+                        <ui:VisualElement class="panel-now" />
+                        <VectorIcon name="who-arrow" icon="chevron-down" class="icon strong" />
+                    </ui:VisualElement>
+                    <ui:VisualElement name="who-body" class="panel-body hidden"><ui:VisualElement name="who-list" /></ui:VisualElement>
+                </ui:VisualElement>
+            </ui:VisualElement>
+
+            <ui:VisualElement class="warning-place" picking-mode="Ignore">
+                <ui:VisualElement name="warning" class="panel warning hidden">
+                    <VectorIcon icon="bell-full" class="icon warning-icon" />
+                    <ui:VisualElement class="warning-text">
+                        <ui:Label name="warning-title" class="row-title" />
+                        <ui:Label name="warning-detail" class="small" />
+                    </ui:VisualElement>
+                    <ui:VisualElement name="warning-show" class="button text-button"><ui:Label text="Show" class="button-name" /></ui:VisualElement>
+                </ui:VisualElement>
+            </ui:VisualElement>
+
             <!-- Until step 3 this opens the old operator panel -->
             <ui:VisualElement name="scenario" class="panel scenario-closed">
                 <ui:Label text="Scenario" class="panel-title" />

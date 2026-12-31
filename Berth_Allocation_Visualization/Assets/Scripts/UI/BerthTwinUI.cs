@@ -11,6 +11,7 @@ using UnityEngine.UIElements;
 /// The twin's screen (Figma: NBA-Prototype, page "Unity"). It starts by itself when the scene has a BerthController.
 ///
 ///   Step 1, this file: header, status bar, play controls, week timeline.
+///   Step 2, BerthTwinPanels.cs: vessels, tugs, who can move, storm warning.
 ///   Look:   UI/BerthTwin/Resources/BerthTwin/Main.uxml and BerthTwin.uss
 ///   Data:   BerthController.OnStateUpdate, and GET /timeline/{session} for the week's weather
 ///
@@ -54,6 +55,9 @@ public class BerthTwinUI : MonoBehaviour
     private string _session = "";
     private int _version = -1, _horizonTicks = 336;
     private int[] _weather = Array.Empty<int>();
+    private BerthTwinPanels.Storm[] _storms = Array.Empty<BerthTwinPanels.Storm>();
+    private BerthTwinPanels _panels;
+    private VisualElement _mark;
     private bool _asking;
     private string _movesShown = "";
     private IVisualElementScheduledItem _hideMessage;
@@ -136,6 +140,8 @@ public class BerthTwinUI : MonoBehaviour
         }
 
         _track.RegisterCallback<GeometryChangedEvent>(_ => DrawTimeline());
+        _panels = new BerthTwinPanels(_root);
+        _panels.ShowStorm += MarkStorm;
         PutOldScreenAway();
 
         _twin.OnStateUpdate += Show;
@@ -250,7 +256,7 @@ public class BerthTwinUI : MonoBehaviour
         SetLevelClass(_level, level);
         bool fromApp = s.weather != null && !string.IsNullOrEmpty(s.weather.site);
         _weatherDetail.text = fromApp
-            ? $"{Whole(s.weather.wind_kt)} kt | Gust {Whole(s.weather.gust_kt)} | Waves {s.weather.hs_m.ToString("0.0", CultureInfo.InvariantCulture)} m"
+            ? $"{(s.feed ? "" : "Saved week | ")}{Whole(s.weather.wind_kt)} kt | Gust {Whole(s.weather.gust_kt)} | Waves {s.weather.hs_m.ToString("0.0", CultureInfo.InvariantCulture)} m"
             : "Random weather";
         _berths.text = $"{s.berths.Count(b => b.occupied)} / {s.berths.Length}";
         _waiting.text = s.vessels.Count(v => v.status == "queued" && v.due_tick < s.tick).ToString();
@@ -271,6 +277,14 @@ public class BerthTwinUI : MonoBehaviour
         }
         DrawNow();
         DrawMoves();
+        ShowPanels();
+    }
+
+    private void ShowPanels()
+    {
+        if (_snap == null) return;
+        bool ready = _snap.session_id == _session;                  // a new run: its weather ahead is still being asked
+        _panels.Show(_snap, ready ? _weather : Array.Empty<int>(), ready ? _storms : Array.Empty<BerthTwinPanels.Storm>());
     }
 
     private void ServerProblem(string problem)
@@ -285,6 +299,7 @@ public class BerthTwinUI : MonoBehaviour
     {
         public int version;
         public int[] levels;                                        // -1: not known
+        public BerthTwinPanels.Storm[] storms;
     }
 
     private IEnumerator AskTimeline(string session, int version)
@@ -298,9 +313,11 @@ public class BerthTwinUI : MonoBehaviour
             {
                 var answer = JsonUtility.FromJson<Timeline>(request.downloadHandler.text);
                 _weather = answer.levels ?? Array.Empty<int>();
+                _storms = answer.storms ?? Array.Empty<BerthTwinPanels.Storm>();
                 _version = answer.version;
                 _session = session;
                 DrawTimeline();
+                ShowPanels();
             }
         }
         _asking = false;
@@ -371,6 +388,19 @@ public class BerthTwinUI : MonoBehaviour
         if (_snap == null) return;
         _now.style.left = Mathf.Clamp(_snap.tick * Width / _horizonTicks, 0f, Mathf.Max(0f, Width - 3f));
         _now.BringToFront();
+    }
+
+    // "Show" on the storm warning: a frame around the storm that blinks and goes away
+    private void MarkStorm(int from, int to)
+    {
+        _mark?.RemoveFromHierarchy();
+        var mark = _mark = new VisualElement();
+        float tick = Width / _horizonTicks;
+        mark.style.width = Mathf.Max(12f, (to - from) * tick);
+        Place(_track, mark, "storm-mark", from * tick);
+        mark.schedule.Execute(() => mark.visible = !mark.visible).Every(350).ForDuration(2400);
+        mark.schedule.Execute(() => mark.visible = true).StartingIn(2600);
+        mark.schedule.Execute(() => mark.RemoveFromHierarchy()).StartingIn(5000);
     }
 
     // The planned arrivals and departures still to come: "F04 in", "K03 out"
@@ -491,7 +521,7 @@ public class BerthTwinUI : MonoBehaviour
     private static int Whole(float value) => Mathf.RoundToInt(value);
 
     // "K0_12" is the first destroyer: K01
-    private static string ShortName(string id)
+    public static string ShortName(string id)
     {
         int end = id.IndexOf('_');
         string head = end < 0 ? id : id.Substring(0, end);

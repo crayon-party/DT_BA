@@ -77,3 +77,9 @@ def now(ep, tick):
     """The weather at a tick, for the screen."""
     r = ep["weather"][min(max(tick, 0), len(ep["weather"]) - 1)]
     return {k: r[k] for k in ("local", "wind_kt", "gust_kt", "hs_m", "level", "storm")}
+
+
+def peak(ep, tick, hours=24):
+    """The strongest wind and highest waves around a tick, for the storm warning."""
+    rows = ep["weather"][max(tick - hours * 2, 0):tick + hours * 2 + 1]
+    return {k: max(r[k] for r in rows) for k in ("wind_kt", "hs_m")}

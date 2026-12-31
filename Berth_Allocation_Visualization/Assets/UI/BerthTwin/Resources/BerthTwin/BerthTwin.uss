@@ -5,7 +5,8 @@
     --strong: #1f1f1f;     --soft: #525252;         --raised: #183a61;      --on-raised: #e6f0fd;
     --normal: #ffffff;     --normal-line: #bbbbbb;  --selected: #285388;    --selected-line: #183a61; --on-selected: #ffffff;
     --indent: rgba(0, 0, 0, 0.03);                  --indent-line: rgba(0, 0, 0, 0.10);             --hover: rgba(0, 0, 0, 0.06);
-    --running: #188100;    --off: #b3261e;
+    --running: #188100;    --off: #b3261e;        --warning: #e0b400;
+    --ship-k: #14304f;     --ship-f: #285388;     --ship-l: #4c5b70;       --ship-p: #46708f;      --on-ship: #ffffff;
     --level-1: #b4c9df;    --on-level-1: #1f1f1f;   --level-2: #ffdb42;     --on-level-2: #1f1f1f;  --level-3: #f08a24;     --on-level-3: #1f1f1f;
 }
 .dusk {
@@ -13,7 +14,8 @@
     --strong: #f2f2f2;     --soft: #c2c2c2;         --raised: #94c2fd;      --on-raised: #192534;
     --normal: #3e3e3e;     --normal-line: #4b4b4b;  --selected: #4e709a;    --selected-line: #5a7faf; --on-selected: #ffffff;
     --indent: rgba(255, 255, 255, 0.11);            --indent-line: rgba(255, 255, 255, 0.11);       --hover: rgba(255, 255, 255, 0.08);
-    --running: #2fa81a;    --off: #ff8a80;
+    --running: #2fa81a;    --off: #ff8a80;        --warning: #d6a915;
+    --ship-k: #24466c;     --ship-f: #39649b;     --ship-l: #59687d;       --ship-p: #4a7494;      --on-ship: #ffffff;
     --level-1: #3f5570;    --on-level-1: #ececec;   --level-2: #d6a915;     --on-level-2: #141414;  --level-3: #dd7a1c;     --on-level-3: #141414;
 }
 .night {
@@ -21,7 +23,8 @@
     --strong: #ffcda6;     --soft: #e3ad85;         --raised: #4a3223;      --on-raised: #ffcda6;
     --normal: #000000;     --normal-line: #6b4b36;  --selected: #1d3a2e;    --selected-line: #49826a; --on-selected: #93e6c3;
     --indent: #000000;     --indent-line: #6b4b36;  --hover: rgba(255, 205, 166, 0.10);
-    --running: #22a822;    --off: #ff8f70;
+    --running: #22a822;    --off: #ff8f70;        --warning: #a87800;
+    --ship-k: #3b2413;     --ship-f: #50321d;     --ship-l: #453a2f;       --ship-p: #5f452f;      --on-ship: #ffcda6;
     --level-1: #33483d;    --on-level-1: #ffcda6;   --level-2: #6e4f00;     --on-level-2: #ffdcb8;  --level-3: #8a3b00;     --on-level-3: #ffdcc4;
 }
 
@@ -94,7 +97,61 @@
 .panel { background-color: var(--panel); border-width: 1px; border-color: var(--outline); border-radius: 8px; }
 .scenario-closed { position: absolute; top: 16px; right: 16px; width: 300px; height: 48px; flex-direction: row; align-items: center; justify-content: space-between; padding-left: 14px; padding-right: 12px; }
 
+/* Left panels */
+.left { position: absolute; left: 16px; top: 16px; bottom: 16px; width: 300px; }          /* as wide as the Scenario tab */
+.left-panel { margin-bottom: 8px; flex-shrink: 0; }
+.left-long { flex-shrink: 1; }
+.panel-head { height: 46px; flex-shrink: 0; flex-direction: row; align-items: center; padding-left: 12px; padding-right: 10px; border-radius: 8px; }
+.panel-head:hover { background-color: var(--hover); }
+.panel-icon { width: 20px; height: 20px; margin-right: 8px; flex-shrink: 0; }
+.berth-twin .panel-now { flex-grow: 1; margin-right: 12px; -unity-text-align: middle-right; }
+.panel-body { padding-left: 12px; padding-right: 12px; padding-bottom: 12px; border-top-width: 1px; border-top-color: var(--divider); }
+.vessels-body { flex-shrink: 1; min-height: 60px; }
+.vessel-list { flex-shrink: 1; max-height: 208px; }
+/* A thin scroll bar without arrows */
+.berth-twin .vessel-list .unity-scroller--vertical { width: 6px; min-width: 6px; max-width: 6px; margin-left: 8px; padding: 0; border-width: 0; background-color: rgba(0, 0, 0, 0); }
+.berth-twin .vessel-list .unity-scroller__low-button, .berth-twin .vessel-list .unity-scroller__high-button { display: none; }
+.berth-twin .vessel-list .unity-scroller--vertical .unity-scroller__slider { width: 6px; min-width: 6px; margin: 0; padding: 0; }
+.berth-twin .vessel-list .unity-scroller--vertical .unity-base-slider__input { margin: 0; padding: 0; }
+.berth-twin .vessel-list .unity-scroller--vertical .unity-base-slider__tracker { left: 0; width: 6px; margin: 0; border-width: 0; border-radius: 3px; background-color: var(--section); }
+.berth-twin .vessel-list .unity-scroller--vertical .unity-base-slider__dragger { left: 0; width: 6px; margin: 0; border-width: 0; border-radius: 3px; background-color: var(--normal-line); }
+.berth-twin .vessel-list .unity-scroller--vertical .unity-base-slider__dragger:hover { background-color: var(--soft); }
+.berth-twin .vessel-list .unity-scroller--vertical .unity-base-slider__dragger-border { display: none; }
+.vessel-row { height: 52px; flex-shrink: 0; flex-direction: row; align-items: center; border-bottom-width: 1px; border-bottom-color: var(--divider); }
+.vessel-text { margin-left: 10px; }
+.berth-twin .row-title { margin-bottom: -3px; font-size: 16px; -unity-font-definition: url("NotoSans-SemiBold.ttf"); }
+.chip { width: 44px; height: 28px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 4px; background-color: var(--ship-p); }
+.berth-twin .chip-name { font-size: 15px; color: var(--on-ship); -unity-font-definition: url("NotoSans-SemiBold.ttf"); }
+.chip-k { background-color: var(--ship-k); }
+.chip-f { background-color: var(--ship-f); }
+.chip-l { background-color: var(--ship-l); }
+.chip-p { background-color: var(--ship-p); }
+.tug-list { flex-direction: row; justify-content: space-between; padding-top: 12px; }
+.tug { width: 41px; height: 54px; align-items: center; justify-content: center; border-radius: 6px; background-color: var(--section); border-width: 1px; border-color: var(--outline); }
+.tug-icon { width: 24px; height: 24px; color: var(--strong); }
+.berth-twin .tug-name { font-size: 15px; -unity-font-definition: url("NotoSans-SemiBold.ttf"); }
+.tug-busy { opacity: 0.4; }
+.who-row { min-height: 36px; padding-top: 3px; padding-bottom: 4px; flex-direction: row; align-items: center; justify-content: space-between; border-bottom-width: 1px; border-bottom-color: var(--divider); }
+.berth-twin .who-name { font-size: 15px; }
+.who-when { align-items: flex-end; }
+.berth-twin .who-until { font-size: 15px; }
+.berth-twin .who-stopped { -unity-font-definition: url("NotoSans-Bold.ttf"); }
+.berth-twin .who-back { margin-top: -3px; font-size: 15px; color: var(--soft); }
+
+/* Storm warning and its button */
+.warning-place { position: absolute; left: 328px; right: 328px; top: 16px; align-items: center; }
+.warning { flex-direction: row; align-items: center; height: 62px; padding-left: 16px; padding-right: 4px; border-width: 2px; border-color: var(--warning); }
+.warning-icon { color: var(--warning); }
+.warning-text { margin-left: 12px; margin-right: 20px; }
+.alert { height: 36px; flex-shrink: 0; flex-direction: row; align-items: center; padding-left: 12px; padding-right: 14px; margin-right: 4px; border-radius: 6px;
+         border-width: 1px; border-color: var(--outline); }
+.alert-on { border-width: 2px; border-color: var(--warning); }
+.alert-on:hover { background-color: var(--hover); }
+.storm-mark { position: absolute; top: 20px; height: 38px; border-width: 3px; border-color: var(--strong); border-radius: 4px; }
+
 /* Buttons */
+.button.text-button { width: auto; padding-left: 16px; padding-right: 16px; }
+.berth-twin .button-name { font-size: 16px; -unity-font-definition: url("NotoSans-SemiBold.ttf"); }
 .flat-button { width: 40px; height: 40px; margin-left: 4px; margin-right: 4px; align-items: center; justify-content: center; border-radius: 6px; }
 .flat-button:hover { background-color: var(--hover); }
 .button { width: 40px; height: 40px; margin-right: 10px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 6px;
@@ -117,7 +174,7 @@
 .track { height: 78px; flex-grow: 1; flex-shrink: 1; }
 .layer { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
 .levels { position: absolute; left: 0; right: 0; top: 24px; height: 30px; }
-.day-line { position: absolute; top: 0; width: 1px; height: 24px; background-color: var(--normal-line); }
+.day-line { position: absolute; top: 0; width: 2px; height: 24px; background-color: var(--normal-line); }
 .berth-twin .day-name { position: absolute; top: 0; font-size: 17px; -unity-font-definition: url("NotoSans-SemiBold.ttf"); }
 .segment { position: absolute; top: 0; bottom: 0; align-items: center; justify-content: center; overflow: hidden; }
 .berth-twin .segment-name { font-size: 16px; -unity-font-definition: url("NotoSans-Bold.ttf"); }

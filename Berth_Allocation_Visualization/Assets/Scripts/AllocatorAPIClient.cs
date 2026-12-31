@@ -262,7 +262,8 @@ public class AllocatorAPIClient : MonoBehaviour
         Action<InitResponse> onDone = null,
         string customVessels = null,
         bool forceRecalc = false,
-        string vesselCountsJson = null)
+        string vesselCountsJson = null,
+        string sameWeatherAs = null)            // Reset: the run to repeat, so it keeps its weather
     {
         string vessels = customVessels ?? "null";
         string vesselCounts = vesselCountsJson ?? "null";
@@ -273,7 +274,8 @@ public class AllocatorAPIClient : MonoBehaviour
             "\"current_time\":0," +
             "\"force_recalc\":" + (forceRecalc ? "true" : "false") + "," +
             "\"vessels\":" + vessels + "," +
-            "\"vessel_counts\":" + vesselCounts +
+            "\"vessel_counts\":" + vesselCounts + "," +
+            "\"same_weather_as\":" + (string.IsNullOrEmpty(sameWeatherAs) ? "null" : "\"" + sameWeatherAs + "\"") +
             "}";
 
         var result = new HttpResult();

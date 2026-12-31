@@ -1091,8 +1091,13 @@ class Window:
     def send(self, t):
         r = self.safe(lambda: m.send(t["twin"], **self.what()))
         if r:
+            if not server.on:                                   # the twin collects it from the API
+                server.start()
             self.show()
-            self.say(f"Ready. {t['name']} can collect it now")
+            if server.on:
+                self.say(f"Ready. {t['name']} can collect it now")
+            else:
+                self.say(server.problem or "The API did not start, so the twin cannot collect it", bad=True)
 
     def save_files(self, t):
         f = self.safe(lambda: m.save_episode(m.twin_episode(t["twin"], **self.what())))
