@@ -19,7 +19,7 @@ import parts as ui              # noqa: E402
 from parts import C, T, btn, drawing, entry, field, gap, line_row, ok, pair, panel, select, seg   # noqa: E402
 
 PORT = 8100
-LEVELS = ("0 | Clear", "1 | Light", "2 | Moderate", "3 | Storm")   # the same four names as in the berth twin
+LEVELS = ("Level 0 | Clear", "Level 1 | Light", "Level 2 | Moderate", "Level 3 | Storm")   # the same four names as in the berth twin
 TABS = [("Input", "route-import-iec"), ("Sites", "chart"), ("Scenario", "simulation"), ("Results", "wind"), ("Connect", "router")]
 MONTHS = [("Jan", 31), ("Feb", 28), ("Mar", 31), ("Apr", 30), ("May", 31), ("Jun", 30), ("Jul", 31), ("Aug", 31), ("Sep", 30), ("Oct", 31), ("Nov", 30), ("Dec", 31)]
 LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
@@ -752,7 +752,7 @@ class Window:
             for i, j, lv in bands:
                 x, ww = x0 + i * px, (j - i) * px
                 out.append(ui.rect(x, 28, ww, 26, f"l{lv}" if lv else "section"))
-                s = LEVELS[lv] if ww > 7.4 * len(LEVELS[lv]) + 8 else str(lv) if ww > 11 else ""
+                s = LEVELS[lv] if ww > 7.4 * len(LEVELS[lv]) + 8 else f"Level {lv}" if ww > 50 else str(lv) if ww > 11 else ""
                 if s:
                     out.append(ui.label(x + ww / 2, 41, s, 12, 6, f"o{lv}" if lv else "soft", "center"))
             for i, j, name in runs(lambda r: r["storm"]):
@@ -948,11 +948,11 @@ class Window:
             v = t["limits"][key][i]
             return entry("Off" if v is None else f"{v:g}" if key != "hs_m" else f"{v:.1f}", on_done=done, expand=True, right=True)
         def chip(i):
-            return ft.Container(T(LEVELS[i], 13, 6, f"o{i}" if i else "text", no_wrap=True), bgcolor=C[f"l{i}"] if i else C["section"], border_radius=4, height=26, width=104,
-                                padding=ft.Padding.symmetric(horizontal=8), alignment=ft.Alignment.CENTER_LEFT)
+            return ft.Container(T(LEVELS[i], 12, 6, f"o{i}" if i else "text", no_wrap=True), bgcolor=C[f"l{i}"] if i else C["section"], border_radius=4, height=26, width=126,
+                                padding=ft.Padding.symmetric(horizontal=6), alignment=ft.Alignment.CENTER_LEFT)
         rows = [ft.Row([chip(0), T("Below all Level 1 limits", 13, c="soft", expand=True, text_align=ft.TextAlign.RIGHT)], spacing=8, height=44)] + \
                [ft.Row([chip(i + 1)] + [limit(k, i) for k in ("wind_kt", "gust_kt", "hs_m")], spacing=8, height=44) for i in range(3)]
-        head = ft.Row([T("Level", 12, 6, "soft", width=104)] + [T(x, 12, 6, "soft", expand=True, text_align=ft.TextAlign.RIGHT) for x in ("Wind (kt)", "Gust (kt)", "Waves (m)")], spacing=8)
+        head = ft.Row([T("Level", 12, 6, "soft", width=126)] + [T(x, 12, 6, "soft", expand=True, no_wrap=True, text_align=ft.TextAlign.RIGHT) for x in ("Wind (kt)", "Gust (kt)", "Waves (m)")], spacing=8)
 
         def remove(e):
             def yes(e):

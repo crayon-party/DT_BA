@@ -173,6 +173,7 @@ public class BerthController : AllocatorAPIClient
                 id = v.id,
                 type = v.type,
                 status = v.status,
+                waiting = v.status == "queued" && v.due_tick < snap.tick,
                 pier = pier,
                 layer = layer,
                 arr_time = v.arr_h,
@@ -306,11 +307,16 @@ public class BerthController : AllocatorAPIClient
     private IEnumerator LoadScenarioCoroutine(int seed, int horizonH, string mode,
                                                int cK, int cF, int cL, int cP)
     {
+        // Reset starts this scenario again, not the first one
+        HorizonH = horizonH;
+        Seed = seed;
+        Mode = mode;
+        _vesselCounts = BuildVesselCountsJson(cK, cF, cL, cP);
+
         // Destroy old ship GameObjects before creating new scenario
         if (portVisualizer != null)
             portVisualizer.ClearAllShips();
 
-        string countsJson = BuildVesselCountsJson(cK, cF, cL, cP);
         InitResponse resp = null;
         yield return StartCoroutine(InitScenario(
             horizonH: horizonH,
@@ -318,11 +324,13 @@ public class BerthController : AllocatorAPIClient
             mode: mode,
             forceRecalc: true,
             onDone: r => resp = r,
-            vesselCountsJson: countsJson
+            vesselCountsJson: _vesselCounts
         ));
         LogSessionReady(resp);
         StartAutoStep(playbackInterval);
     }
+
+    private string _vesselCounts = "null";
 
     private static string BuildVesselCountsJson(int cK, int cF, int cL, int cP)
     {
@@ -377,7 +385,8 @@ public class BerthController : AllocatorAPIClient
             horizonH: HorizonH,
             seed: Seed,
             mode: Mode,
-            forceRecalc: true
+            forceRecalc: true,
+            vesselCountsJson: _vesselCounts
         ));
         Debug.Log("[BerthController] Reset complete — restarting.");
         StartAutoStep(playbackInterval);

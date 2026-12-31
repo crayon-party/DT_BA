@@ -21,6 +21,7 @@ Endpoints
   GET    /health                      Server alive + capability check
   POST   /init_scenario               Create (or re-init) a session from Unity state
   GET    /state/{session_id}          Full snapshot for a session
+  GET    /timeline/{session_id}       Weather level of every half hour
   POST   /step_forward                Advance one session by N ticks
   POST   /weather/collect             Collect the week sent from the weather app again (new weeks are picked up by themselves)
   GET    /weather                     What new simulations will use
@@ -102,25 +103,27 @@ import weather_link
 _weather: Optional[Dict[str, Any]] = None
 _weather_seen: Any = None        # when the last week that was looked at was sent
 _weather_asked: float = 0.0      # when the app was last asked
+_app_on: bool = False            # did the app answer the last time
 WEATHER_EVERY_S = 2.0
 
 
 def refresh_weather(now: bool = False) -> None:
     """Pick up a newly sent week from the weather app, if there is one. Without the app nothing changes."""
-    global _weather, _weather_seen, _weather_asked
+    global _weather, _weather_seen, _weather_asked, _app_on
     if not now and time.time() - _weather_asked < WEATHER_EVERY_S:
         return
     _weather_asked = time.time()
     try:
         week = weather_link.fetch(timeout=1)
+        _app_on = True
         sent = week.get("sent") if isinstance(week, dict) else None
         if sent == _weather_seen:
             return
         _weather_seen = sent
         _weather = weather_link.check(week)
         log_weather()
-    except weather_link.NothingThere:
-        pass
+    except weather_link.NothingThere as e:
+        _app_on = e.app_on
     except weather_link.WeatherError as e:
         print(f"[naval-api] WEATHER | not used: {e}")
 
@@ -306,6 +309,8 @@ def snapshot_to_dict(sim: NavalFinalOptimizer, session_id: str = "",
             "arr_tick": v["arr"],
             "arr_h":    v["arr"] // 2,
             "stay_h":   v["stay"],
+            "due_tick": v.get("arr_orig", v["arr"]),            # when it wanted to come in
+            "dep_tick": v["act_dep"] if v["id"] in berthed_ids else -1,   # when it leaves, as planned now
         })
 
     finished = sim.t >= horizon_h * 2  # matches Naval_sim_core.is_finished(max_h=horizon_h)
@@ -326,6 +331,7 @@ def snapshot_to_dict(sim: NavalFinalOptimizer, session_id: str = "",
         },
         "berths":  berths,
         "vessels": vessels,
+        "tugs":    [int(f <= sim.t and sim.weather_level < 3) for f in sim.tug_free_time],   # 1: ready
     }
 
 
@@ -348,11 +354,32 @@ class Session:
         self.sim        = make_sim(scenario, mode, horizon_h, seed, weather=_weather)
         self.weather    = _weather if getattr(self.sim, "weather", None) else None
         self.refused    = None
+        self.seen: List[int] = []            # the level of every half hour so far
+        self.weather_version = 0             # goes up when the weather ahead changes
         self.sim.alpha  = alpha
         self.sim.beta   = beta
         self.sim.gamma  = gamma
         self.sim.delta  = delta
         self.created_at = time.time()
+
+    def step(self):
+        self.sim.step()
+        self.seen.append(self.sim.weather_level)
+
+    def timeline(self) -> Dict[str, Any]:
+        """The level of every half hour: what happened, then what is known to come (-1: not known)."""
+        t, end = self.sim.t, self.horizon_h * 2
+        ahead = [-1] * end
+        if self.weather:
+            ahead = weather_link.levels(self.weather)[:end]
+            for i in range(t, min(end, self.sim._held_until)):
+                ahead[i] = self.sim._held
+        else:                                                   # random weather: only how long the current level lasts
+            for i in range(t, min(end, t + self.sim.weather_rem)):
+                ahead[i] = self.sim.weather_level
+        return {"version": self.weather_version, "levels": (self.seen + ahead[len(self.seen):])[:end],
+                "storms": [{"storm": s["storm"], "tick": s["closest_step"], "max_level": s["max_level"]}
+                           for s in self.weather["storms"] if 0 <= s["closest_step"] < end] if self.weather else []}
 
     def set_weights(self, alpha: float, beta: float, gamma: float, delta: float):
         """Update operator weights on the running sim."""
@@ -368,6 +395,7 @@ class Session:
         try:
             self.sim.use_weather(weather_link.levels(_weather))
             self.weather = _weather
+            self.weather_version += 1
             print(f"[naval-api] SESSION {self.session_id[:8]}... | new weather from hour {self.sim.t / 2:g}")
         except ValueError as e:
             if self.refused is not _weather:
@@ -376,6 +404,7 @@ class Session:
 
     def snapshot(self) -> Dict[str, Any]:
         snap = snapshot_to_dict(self.sim, self.session_id, self.horizon_h)
+        snap.update(horizon_h=self.horizon_h, mode=self.mode, feed=_app_on, weather_version=self.weather_version)
         if self.weather:                                        # the last simulated tick; its level can differ if the operator set one
             snap["weather"] = {"site": self.weather["site"], **weather_link.now(self.weather, self.sim.t - 1)}
         return snap
@@ -582,7 +611,7 @@ def init_scenario(state: UnityState):
         for _ in range(state.current_time):
             if session.sim.t >= session.horizon_h * 2:
                 break
-            session.sim.step()
+            session.step()
 
     # Immediate weather override  (Unity sensor / UI input)
     if state.weather_override is not None:
@@ -617,6 +646,12 @@ def get_state(session_id: str):
     return _get_session(session_id).snapshot()
 
 
+@app.get("/timeline/{session_id}", tags=["Simulation"])
+def get_timeline(session_id: str):
+    """The weather level of every half hour of the simulation, for the timeline. Ask again when weather_version changes."""
+    return _get_session(session_id).timeline()
+
+
 @app.post("/step_forward", tags=["Simulation"])
 def step_forward(req: StepRequest):
     """
@@ -634,7 +669,7 @@ def step_forward(req: StepRequest):
         for _ in range(req.ticks):
             if session.sim.t >= session.horizon_h * 2:
                 break
-            session.sim.step()
+            session.step()
         return {"finished": session.sim.t >= session.horizon_h * 2, "state": session.snapshot()}
     except Exception as e:
         raise HTTPException(500, str(e))
@@ -686,6 +721,7 @@ def set_weather(req: WeatherRequest):
         session.sim.weather_rem   = int(req.duration_h * 2)
         if session.weather:
             session.sim.hold_weather(req.level, int(req.duration_h * 2))
+        session.weather_version += 1
         return {
             "ok":            True,
             "weather_level": session.sim.weather_level,
@@ -727,6 +763,7 @@ def set_weather_event(req: WeatherEventRequest):
     sim.weather_rem    = ticks
     if session.weather:
         sim.hold_weather(req.level, ticks)
+    session.weather_version += 1
 
     # ── Who is affected ──────────────────────────────────────────────────────
     # Only a list for the operator. The simulator itself holds these ships while the weather is above

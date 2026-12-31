@@ -19,6 +19,7 @@ public class ShipState {
     public string id;
     public string type;
     public string status;
+    public bool waiting;       // has arrived and waits for a berth
     public string pier;        // "P1", "P2", "" for null
     public int layer;          // 0,1,2 or -1 for "no layer"
     public int arr_time;
@@ -38,6 +39,7 @@ public class Metrics {
     public int shifting;
     public float fatigue;
     public float delay;
+    public float emissions;   // tonnes of CO2
 }
 
 [Serializable]

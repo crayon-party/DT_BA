@@ -1,0 +1,131 @@
+/* Berth twin | colours and sizes from the Figma file (OpenBridge 6.0). Three palettes: day, dusk, night. */
+
+.day {
+    --panel: #fcfcfc;      --background: #f7f7f7;   --section: #f0f0f0;     --outline: #dddddd;     --divider: #dddddd;
+    --strong: #1f1f1f;     --soft: #525252;         --raised: #183a61;      --on-raised: #e6f0fd;
+    --normal: #ffffff;     --normal-line: #bbbbbb;  --selected: #285388;    --selected-line: #183a61; --on-selected: #ffffff;
+    --indent: rgba(0, 0, 0, 0.03);                  --indent-line: rgba(0, 0, 0, 0.10);             --hover: rgba(0, 0, 0, 0.06);
+    --running: #188100;    --off: #b3261e;
+    --level-1: #b4c9df;    --on-level-1: #1f1f1f;   --level-2: #ffdb42;     --on-level-2: #1f1f1f;  --level-3: #f08a24;     --on-level-3: #1f1f1f;
+}
+.dusk {
+    --panel: #242424;      --background: #141414;   --section: #1c1c1c;     --outline: #303030;     --divider: #3e3e3e;
+    --strong: #f2f2f2;     --soft: #c2c2c2;         --raised: #94c2fd;      --on-raised: #192534;
+    --normal: #3e3e3e;     --normal-line: #4b4b4b;  --selected: #4e709a;    --selected-line: #5a7faf; --on-selected: #ffffff;
+    --indent: rgba(255, 255, 255, 0.11);            --indent-line: rgba(255, 255, 255, 0.11);       --hover: rgba(255, 255, 255, 0.08);
+    --running: #2fa81a;    --off: #ff8a80;
+    --level-1: #3f5570;    --on-level-1: #ececec;   --level-2: #d6a915;     --on-level-2: #141414;  --level-3: #dd7a1c;     --on-level-3: #141414;
+}
+.night {
+    --panel: #150f09;      --background: #000000;   --section: #0d0907;     --outline: #43301f;     --divider: #3d2a1c;
+    --strong: #ffcda6;     --soft: #e3ad85;         --raised: #4a3223;      --on-raised: #ffcda6;
+    --normal: #000000;     --normal-line: #6b4b36;  --selected: #1d3a2e;    --selected-line: #49826a; --on-selected: #93e6c3;
+    --indent: #000000;     --indent-line: #6b4b36;  --hover: rgba(255, 205, 166, 0.10);
+    --running: #22a822;    --off: #ff8f70;
+    --level-1: #33483d;    --on-level-1: #ffcda6;   --level-2: #6e4f00;     --on-level-2: #ffdcb8;  --level-3: #8a3b00;     --on-level-3: #ffdcc4;
+}
+
+/* Text */
+.berth-twin { flex-grow: 1; color: var(--strong); font-size: 13px; -unity-font-definition: url("NotoSans-Regular.ttf"); -unity-font-style: normal; }
+/* Every text sets its own colour and font, so Unity's default theme never decides them */
+.berth-twin .unity-label { margin: 0; padding: 0; white-space: nowrap; color: var(--strong); -unity-font-definition: url("NotoSans-Regular.ttf"); }
+.berth-twin .small { font-size: 15px; color: var(--soft); }
+.berth-twin .app-name { margin-bottom: -4px; font-size: 18px; letter-spacing: 1px; -unity-font-definition: url("NotoSans-Bold.ttf"); }
+.berth-twin .crumb { font-size: 16px; margin-right: 4px; }
+.berth-twin .crumb-here { -unity-font-definition: url("NotoSans-SemiBold.ttf"); }
+.berth-twin .time-now { margin-bottom: -4px; font-size: 20px; -unity-font-definition: url("NotoSans-Bold.ttf"); }
+.berth-twin .kpi-value { font-size: 20px; -unity-font-definition: url("NotoSans-Bold.ttf"); }
+.berth-twin .feed-name { font-size: 16px; }
+.berth-twin .panel-title { font-size: 17px; -unity-font-definition: url("NotoSans-SemiBold.ttf"); }
+
+/* Icons take the text colour */
+.icon { width: 24px; height: 24px; flex-shrink: 0; }
+.status-icon { width: 22px; height: 22px; flex-shrink: 0; }
+.feed-icon { width: 20px; height: 20px; flex-shrink: 0; }
+.strong { color: var(--strong); }
+.soft { color: var(--soft); }
+.on-selected { color: var(--on-selected); }
+
+/* Header */
+.header { height: 70px; flex-shrink: 0; flex-direction: row; align-items: center; justify-content: space-between; padding-left: 16px; padding-right: 16px;
+          background-color: var(--panel); border-bottom-width: 1px; border-bottom-color: var(--outline); }
+.header-side { flex-direction: row; align-items: center; flex-basis: 0; flex-grow: 1; }
+.header-right { justify-content: flex-end; }
+.logo { width: 38px; height: 38px; margin-left: 10px; margin-right: 10px; border-radius: 8px; align-items: center; justify-content: center; background-color: var(--raised); }
+.logo-icon { width: 24px; height: 24px; color: var(--on-raised); }
+.divider { width: 1px; height: 26px; flex-shrink: 0; background-color: var(--divider); }
+.header-divider { margin-left: 12px; margin-right: 12px; }
+.time { height: 56px; padding-bottom: 3px; flex-shrink: 0; flex-direction: row; align-items: center; padding-left: 16px; padding-right: 12px;
+        background-color: var(--background); border-width: 1px; border-color: var(--outline); border-radius: 8px; }
+.time-text { margin-left: 6px; min-width: 262px; align-items: center; }
+
+.feeds { height: 36px; flex-direction: row; align-items: center; padding-left: 15px; padding-right: 15px; margin-right: 8px;
+         background-color: var(--background); border-width: 1px; border-color: var(--outline); border-radius: 18px; }
+.feed { flex-direction: row; align-items: center; margin-right: 20px; }
+.feed-last { margin-right: 0; }
+.feed-icon { margin-right: 6px; }
+.dot { width: 9px; height: 9px; margin-left: 6px; border-radius: 5px; background-color: var(--running); }
+.dot-off { background-color: var(--off); }
+.dot-idle { background-color: var(--normal-line); }
+
+/* Status bar */
+.status { height: 56px; flex-shrink: 0; flex-direction: row; align-items: center; padding-left: 16px; padding-right: 16px;
+          background-color: var(--background); border-bottom-width: 1px; border-bottom-color: var(--outline); }
+.weather-now { margin-left: 8px; margin-right: 14px; flex-direction: row; align-items: center; }
+.weather-now .small { min-width: 212px; margin-left: 10px; }
+.level { height: 28px; padding-left: 8px; padding-right: 8px; justify-content: center; border-radius: 4px; }
+.berth-twin .level-name { font-size: 17px; -unity-font-definition: url("NotoSans-SemiBold.ttf"); }
+.level-0 { background-color: var(--section); }
+.level-1 { background-color: var(--level-1); }
+.level-2 { background-color: var(--level-2); }
+.level-3 { background-color: var(--level-3); }
+.level-unknown { background-color: var(--panel); border-width: 1px; border-color: var(--outline); }
+.kpi { flex-direction: row; align-items: center; padding-left: 12px; padding-right: 12px; }
+.kpi-text { margin-left: 6px; flex-direction: row; align-items: center; }
+.kpi-text .small { margin-left: 6px; }
+
+.level-0 .unity-label, .level-unknown .unity-label { color: var(--soft); }
+.level-1 .unity-label { color: var(--on-level-1); }
+.level-2 .unity-label { color: var(--on-level-2); }
+.level-3 .unity-label { color: var(--on-level-3); }
+
+/* The port and the panels on it */
+.port { flex-grow: 1; }
+.panel { background-color: var(--panel); border-width: 1px; border-color: var(--outline); border-radius: 8px; }
+.scenario-closed { position: absolute; top: 16px; right: 16px; width: 300px; height: 48px; flex-direction: row; align-items: center; justify-content: space-between; padding-left: 14px; padding-right: 12px; }
+
+/* Buttons */
+.flat-button { width: 40px; height: 40px; margin-left: 4px; margin-right: 4px; align-items: center; justify-content: center; border-radius: 6px; }
+.flat-button:hover { background-color: var(--hover); }
+.button { width: 40px; height: 40px; margin-right: 10px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 6px;
+          background-color: var(--normal); border-width: 1px; border-color: var(--normal-line); }
+.button:hover { border-color: var(--strong); }
+.button-selected { background-color: var(--selected); border-color: var(--selected); }
+.scenario-closed:hover { border-color: var(--strong); }
+
+/* Timeline */
+.bottom { height: 120px; flex-shrink: 0; padding: 7px 16px; background-color: var(--background); border-top-width: 1px; border-top-color: var(--outline); }
+.timeline { flex-grow: 1; flex-direction: row; align-items: center; padding-left: 20px; padding-right: 20px; }
+.speeds { height: 40px; width: 206px; margin-left: 4px; margin-right: 18px; flex-shrink: 0; flex-direction: row; border-radius: 6px;
+          background-color: var(--indent); border-width: 1px; border-color: var(--indent-line); }
+.speed { flex-grow: 1; flex-basis: 0; margin: -1px; align-items: center; justify-content: center; border-radius: 6px; border-width: 1px; border-color: rgba(0, 0, 0, 0); }
+.speed:hover { background-color: var(--hover); }
+.berth-twin .speed-name { font-size: 17px; color: var(--strong); }
+.speed-on { background-color: var(--selected); border-color: var(--selected-line); }
+.speed-on:hover { background-color: var(--selected); }
+.berth-twin .speed-on .speed-name { color: var(--on-selected); -unity-font-definition: url("NotoSans-SemiBold.ttf"); }
+.track { height: 78px; flex-grow: 1; flex-shrink: 1; }
+.layer { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
+.levels { position: absolute; left: 0; right: 0; top: 24px; height: 30px; }
+.day-line { position: absolute; top: 0; width: 1px; height: 24px; background-color: var(--normal-line); }
+.berth-twin .day-name { position: absolute; top: 0; font-size: 17px; -unity-font-definition: url("NotoSans-SemiBold.ttf"); }
+.segment { position: absolute; top: 0; bottom: 0; align-items: center; justify-content: center; overflow: hidden; }
+.berth-twin .segment-name { font-size: 16px; -unity-font-definition: url("NotoSans-Bold.ttf"); }
+.move-line { position: absolute; top: 57px; width: 3px; height: 21px; background-color: var(--strong); }
+.berth-twin .move-name { position: absolute; top: 56px; font-size: 16px; -unity-font-definition: url("NotoSans-Bold.ttf"); }
+.now { position: absolute; top: 0; width: 3px; height: 78px; background-color: var(--strong); }
+
+/* Short messages */
+.message { position: absolute; bottom: 136px; left: 0; right: 0; align-items: center; }
+.berth-twin .message-text { height: 36px; padding-left: 16px; padding-right: 16px; font-size: 14px; -unity-text-align: middle-center; border-radius: 6px; background-color: var(--raised); color: var(--on-raised); -unity-font-definition: url("NotoSans-SemiBold.ttf"); }
+.hidden { display: none; }

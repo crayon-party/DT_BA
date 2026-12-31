@@ -70,6 +70,8 @@ public class VesselStatus
     public int arr_tick;
     public int arr_h;
     public int stay_h;
+    public int due_tick;        // when it wanted to come in
+    public int dep_tick;        // when it leaves, as planned now; -1 if it has no berth
 }
 
 /// <summary>
@@ -88,6 +90,11 @@ public class SimSnapshot
     public Metrics metrics;
     public BerthSlot[] berths;
     public VesselStatus[] vessels;
+    public int[] tugs;               // 1: ready
+    public int horizon_h;
+    public string mode;
+    public bool feed;                // the weather app answers
+    public int weather_version;      // goes up when the weather ahead changes: ask /timeline again
     public AppWeather weather;       // only when the week comes from the weather app; otherwise site is empty
 }
 
@@ -396,6 +403,12 @@ public class AllocatorAPIClient : MonoBehaviour
     // =====================================================================
 
     private bool _autoStepping = false;
+    private int _autoRun = 0;                       // only the newest loop goes on, so a restart never leaves two running
+
+    public bool IsStepping => _autoStepping;
+
+    /// <summary>Real seconds between two ticks. Can be changed while it runs.</summary>
+    public float StepInterval { get; set; } = 0.1f;
 
     /// <summary>
     /// Step continuously, one tick every intervalSec real seconds.
@@ -403,19 +416,21 @@ public class AllocatorAPIClient : MonoBehaviour
     /// </summary>
     public void StartAutoStep(float intervalSec = 0.1f)
     {
+        StepInterval = intervalSec;
         if (_autoStepping) return;
         _autoStepping = true;
-        StartCoroutine(AutoStepLoop(intervalSec));
+        StartCoroutine(AutoStepLoop(++_autoRun));
     }
 
     public void StopAutoStep() => _autoStepping = false;
 
-    private IEnumerator AutoStepLoop(float interval)
+    private IEnumerator AutoStepLoop(int run)
     {
-        while (_autoStepping)
+        while (_autoStepping && run == _autoRun)
         {
             StepResponse resp = null;
             yield return StartCoroutine(StepForward(1, r => resp = r));
+            if (run != _autoRun) yield break;
 
             if (resp == null || resp.finished)
             {
@@ -423,7 +438,7 @@ public class AllocatorAPIClient : MonoBehaviour
                 yield break;
             }
 
-            yield return new WaitForSeconds(interval);
+            yield return new WaitForSeconds(StepInterval);
         }
     }
 

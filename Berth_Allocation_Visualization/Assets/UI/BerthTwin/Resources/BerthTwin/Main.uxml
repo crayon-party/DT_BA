@@ -1,0 +1,93 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <!-- Figma: NBA-Prototype, page "Unity", screens 01-07. Styles: BerthTwin.uss. Code: Scripts/UI/BerthTwinUI.cs -->
+    <Style src="BerthTwin.uss" />
+    <ui:VisualElement name="berth-twin" class="berth-twin day" picking-mode="Ignore">
+
+        <ui:VisualElement name="header" class="header">
+            <ui:VisualElement class="header-side">
+                <ui:VisualElement name="menu" class="flat-button"><VectorIcon icon="menu" class="icon soft" /></ui:VisualElement>
+                <ui:VisualElement class="logo"><VectorIcon icon="ship" class="logo-icon" /></ui:VisualElement>
+                <ui:VisualElement>
+                    <ui:Label text="BERTH TWIN" class="app-name" />
+                    <ui:Label text="Naval berth allocation" class="small" />
+                </ui:VisualElement>
+                <ui:VisualElement class="divider header-divider" />
+                <ui:Label text="Port /" class="crumb" />
+                <ui:Label text="Live twin" class="crumb crumb-here" />
+            </ui:VisualElement>
+            <ui:VisualElement class="time">
+                <VectorIcon name="time-icon" icon="day" class="icon strong" />
+                <ui:VisualElement class="time-text">
+                    <ui:Label name="time" text="Day 1 | 00:00" class="time-now" />
+                    <ui:Label name="time-detail" text="Connecting" class="small" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement class="header-side header-right">
+                <ui:VisualElement class="feeds">
+                    <ui:VisualElement class="feed">
+                        <VectorIcon icon="server" class="feed-icon strong" />
+                        <ui:Label text="Server" class="feed-name" />
+                        <ui:VisualElement name="server-dot" class="dot dot-off" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="feed feed-last">
+                        <VectorIcon icon="wind" class="feed-icon strong" />
+                        <ui:Label text="Weather feed" class="feed-name" />
+                        <ui:VisualElement name="feed-dot" class="dot dot-idle" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+                <ui:VisualElement name="palette" class="flat-button"><VectorIcon icon="palette" class="icon soft" /></ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement name="status" class="status">
+            <VectorIcon icon="wind" class="status-icon strong" />
+            <ui:VisualElement class="weather-now">
+                <ui:VisualElement name="level" class="level level-0"><ui:Label name="level-name" text="Level 0 | Clear" class="level-name" /></ui:VisualElement>
+                <ui:Label name="weather-detail" text="No weather yet" class="small" />
+            </ui:VisualElement>
+            <ui:VisualElement class="divider" />
+            <ui:VisualElement class="kpi"><VectorIcon icon="moored" class="status-icon strong" /><ui:VisualElement class="kpi-text"><ui:Label name="berths" text="0 / 19" class="kpi-value" /><ui:Label text="Berths used" class="small" /></ui:VisualElement></ui:VisualElement>
+            <ui:VisualElement class="divider" />
+            <ui:VisualElement class="kpi"><VectorIcon icon="anchor" class="status-icon strong" /><ui:VisualElement class="kpi-text"><ui:Label name="waiting" text="0" class="kpi-value" /><ui:Label text="Waiting" class="small" /></ui:VisualElement></ui:VisualElement>
+            <ui:VisualElement class="divider" />
+            <ui:VisualElement class="kpi"><VectorIcon icon="move" class="status-icon strong" /><ui:VisualElement class="kpi-text"><ui:Label name="shifting" text="0" class="kpi-value" /><ui:Label text="Shifting" class="small" /></ui:VisualElement></ui:VisualElement>
+            <ui:VisualElement class="divider" />
+            <ui:VisualElement class="kpi"><VectorIcon icon="crew" class="status-icon strong" /><ui:VisualElement class="kpi-text"><ui:Label name="fatigue" text="0" class="kpi-value" /><ui:Label text="Fatigue" class="small" /></ui:VisualElement></ui:VisualElement>
+            <ui:VisualElement class="divider" />
+            <ui:VisualElement class="kpi"><VectorIcon icon="timer" class="status-icon strong" /><ui:VisualElement class="kpi-text"><ui:Label name="delay" text="0 h" class="kpi-value" /><ui:Label text="Delay" class="small" /></ui:VisualElement></ui:VisualElement>
+            <ui:VisualElement class="divider" />
+            <ui:VisualElement class="kpi"><VectorIcon icon="leaf" class="status-icon strong" /><ui:VisualElement class="kpi-text"><ui:Label name="emissions" text="0 t" class="kpi-value" /><ui:Label text="Emissions" class="small" /></ui:VisualElement></ui:VisualElement>
+        </ui:VisualElement>
+
+        <!-- The port: the 3D camera shows here -->
+        <ui:VisualElement name="port" class="port" picking-mode="Ignore">
+            <!-- Until step 3 this opens the old operator panel -->
+            <ui:VisualElement name="scenario" class="panel scenario-closed">
+                <ui:Label text="Scenario" class="panel-title" />
+                <VectorIcon icon="chevron-down" class="icon strong" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement name="bottom" class="bottom">
+            <ui:VisualElement class="panel timeline">
+                <ui:VisualElement name="play" class="button button-selected"><VectorIcon name="play-icon" icon="play" class="icon on-selected" /></ui:VisualElement>
+                <ui:VisualElement name="step" class="button"><VectorIcon icon="next" class="icon soft" /></ui:VisualElement>
+                <ui:VisualElement name="reset" class="button"><VectorIcon icon="reset" class="icon soft" /></ui:VisualElement>
+                <ui:VisualElement class="speeds">
+                    <ui:VisualElement name="speed-1" class="speed"><ui:Label text="1×" class="speed-name" /></ui:VisualElement>
+                    <ui:VisualElement name="speed-2" class="speed"><ui:Label text="2×" class="speed-name" /></ui:VisualElement>
+                    <ui:VisualElement name="speed-5" class="speed"><ui:Label text="5×" class="speed-name" /></ui:VisualElement>
+                    <ui:VisualElement name="speed-10" class="speed"><ui:Label text="10×" class="speed-name" /></ui:VisualElement>
+                </ui:VisualElement>
+                <ui:VisualElement name="track" class="track">
+                    <ui:VisualElement name="days" class="layer" />
+                    <ui:VisualElement name="levels" class="levels" />
+                    <ui:VisualElement name="moves" class="layer" />
+                    <ui:VisualElement name="now" class="now" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement name="message" class="message hidden" picking-mode="Ignore"><ui:Label name="message-text" class="message-text" /></ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

@@ -23,6 +23,7 @@ class WeatherError(Exception):
 
 class NothingThere(WeatherError):
     """The app is closed, or nothing was sent: normal, the twin goes on as it is."""
+    app_on = False
 
 
 def fetch(twin="berth-twin", app=APP, timeout=10):
@@ -31,7 +32,9 @@ def fetch(twin="berth-twin", app=APP, timeout=10):
             return json.load(r)
     except urllib.error.HTTPError as e:
         if e.code == 404:
-            raise NothingThere(f"No weather is waiting for '{twin}'. Press 'Send to twin' in the weather app first.")
+            nothing = NothingThere(f"No weather is waiting for '{twin}'. Press 'Send to twin' in the weather app first.")
+            nothing.app_on = True
+            raise nothing
         raise WeatherError(f"The weather app answered with error {e.code}.")
     except (urllib.error.URLError, OSError):
         raise NothingThere(f"The weather app does not answer at {app}. Is it open, with its API on?")

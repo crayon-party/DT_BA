@@ -70,8 +70,17 @@ public class PortVisualizer : MonoBehaviour
         UpdateGlobalUI(state);
     }
  
+    private const float WAITING_GAP = 32f;      // between two ships at the anchorage
+    private const float ANCHORAGE_SHIFT = -98f; // closer to the piers, so the camera can be closer too
+    private int _waitingShips, _nextWaiting;
+
     private void UpdateShips(ShipState[] shipStates)
     {
+        _waitingShips = 0;
+        foreach (var state in shipStates)
+            if (state.waiting) _waitingShips++;
+        _nextWaiting = 0;
+
         foreach (var state in shipStates)
         {
             string pid = GetPhysicalShipId(state);
@@ -80,7 +89,12 @@ public class PortVisualizer : MonoBehaviour
                 ship = CreateShip(state);
                 ships[pid] = ship;
             }
-            PositionShip(ship, state);
+            if (ship == null) continue;
+
+            // Ships that are still to come or have left are not in the port
+            bool away = state.status == "departed" || (state.status == "queued" && !state.waiting);
+            if (ship.gameObject.activeSelf == away) ship.gameObject.SetActive(!away);
+            if (!away) PositionShip(ship, state);
         }
     }
  
@@ -134,7 +148,16 @@ public class PortVisualizer : MonoBehaviour
             }
         }
  
-        // === WAITING / ANCHORAGE ===
+        // === WAITING: side by side at the anchorage ===
+        if (state.waiting && anchorageOrigin != null)
+        {
+            float place = (_nextWaiting++ - (_waitingShips - 1) / 2f) * WAITING_GAP;
+            shipView.transform.position = anchorageOrigin.position + new Vector3(ANCHORAGE_SHIFT, 0.5f, place);
+            shipView.transform.rotation = anchorageOrigin.rotation * Quaternion.Euler(0, 90, 0);
+            return;
+        }
+
+        // === ANCHORAGE (older recordings) ===
         if (anchorageOrigin != null)
         {
             int idHash  = Mathf.Abs(state.id.GetHashCode());
