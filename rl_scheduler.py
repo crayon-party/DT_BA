@@ -88,12 +88,17 @@ def load_agent(path=AGENT):
 class PolicyScheduler(NavalBerthEnv):
     """The paper's environment, moved one half-hour tick at a time instead of one decision at a time."""
 
-    def __init__(self, scenario, mode="RL", horizon_h=240, weather_prob=0.0, seed=0, agent=AGENT):
+    def __init__(self, scenario, mode="RL", horizon_h=240, weather_prob=0.0, seed=0, agent=AGENT, weather=None):
+        """weather: the level (0-3) of every tick, from the weather app; without it, weather is random as before."""
         if mode not in MODES:
             raise ValueError(f"mode must be one of {MODES}")
         super().__init__(horizon_h=horizon_h, weather_prob=weather_prob, lunch_break=False)
         self.initial_scenario = [dict(v) for v in scenario]
         self.mode, self.seed = mode, seed
+        if weather is not None and len(weather) < self.T_ticks:
+            raise ValueError(f"the weather covers {len(weather) / 2:g} h, but the simulation runs {horizon_h} h: "
+                             "send a longer piece, or shorten the simulation")
+        self.weather = weather
         self.alpha = self.beta = self.gamma = self.delta = 0.25   # operator weights: only CMOS uses them
         self.policy = load_agent(agent) if mode == "RL" else GreedyPolicy() if mode == "CMOS" else FCFSPolicy()
         self.reset()
@@ -108,6 +113,7 @@ class PolicyScheduler(NavalBerthEnv):
         self.fatigue_arr = self.fatigue_dep = self.delay = self.emissions = 0.0
         self.weather_level = self.weather_rem = 0
         self._weather_tick = None
+        self._held, self._held_until = 0, 0                     # a level set by the operator, and until when
         self._tick_queue, self._avail_tugs, self._current, self._prev_cost = [], 0, None, 0.0
 
     # what server.py shows
@@ -123,7 +129,19 @@ class PolicyScheduler(NavalBerthEnv):
         shorter; in clear weather there is no difference.)"""
         if self._weather_tick != self.t:
             self._weather_tick = self.t
-            super()._update_weather()
+            if self.weather is None:
+                super()._update_weather()
+            elif self.t < self._held_until:
+                self.weather_level, self.weather_rem = self._held, self._held_until - self.t - 1
+            else:
+                lv, end = self.weather[self.t], self.t + 1
+                while end < len(self.weather) and self.weather[end] == lv:
+                    end += 1
+                self.weather_level, self.weather_rem = lv, end - self.t - 1
+
+    def hold_weather(self, level, ticks):
+        """The operator sets a level for some ticks; after that the loaded weather goes on."""
+        self._held, self._held_until = level, self.t + ticks
 
     def _process_departures(self):
         """The paper's departures, one ship at a time, to know which ship each shift belongs to (for its emissions)."""

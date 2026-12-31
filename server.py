@@ -22,6 +22,9 @@ Endpoints
   POST   /init_scenario               Create (or re-init) a session from Unity state
   GET    /state/{session_id}          Full snapshot for a session
   POST   /step_forward                Advance one session by N ticks
+  POST   /weather/collect             Collect the week sent from the weather app
+  GET    /weather                     What new simulations will use
+  DELETE /weather                     Back to random weather
   POST   /set_weather                 Inject weather event into a session
   POST   /set_uncertainty             Update uncertainty params (applied on next init)
   POST   /run_full                    Run solver(s) to completion
@@ -62,8 +65,7 @@ from pydantic import BaseModel, Field
 # Import the older simulator  (CMOS_OLD, FCFS_OLD)
 # ---------------------------------------------------------------------------
 try:
-    from Naval_sim_em_heuristics import NavalFinalOptimizer, VESSEL_SPECS as _VESSEL_SPECS_IMPORT
-    VESSEL_SPECS = _VESSEL_SPECS_IMPORT  # use the authoritative copy from Naval_sim_em_heuristics
+    from Naval_sim_em_heuristics import NavalFinalOptimizer
 except ImportError:
     try:
         from Naval_sim_emissions import NavalFinalOptimizer
@@ -94,6 +96,11 @@ except ImportError as e:
     RL_AVAILABLE, RL_MODES = False, ()
     print(f"[WARN] RL agent not loaded ({e}) — modes 'RL', 'CMOS' and 'FCFS' disabled.")
 
+import weather_link
+
+# The week collected from the weather app. None: weather is random, as before.
+_weather: Optional[Dict[str, Any]] = None
+
 
 # ===========================================================================
 # Problem constants
@@ -101,13 +108,13 @@ except ImportError as e:
 
 VESSEL_SPECS: Dict[str, Any] = {
     "K": {"readiness": 94, "fatigue": 8.0, "stay_range": (72,  96),  "tugs": 2,
-          "cycle": 504, "count": 3,  "assigned_piers": ["P1","P2","P7","P8"]},
+          "weather_limit": 2, "cycle": 504, "count": 3,  "assigned_piers": ["P1","P2","P7","P8"]},
     "F": {"readiness": 79, "fatigue": 4.0, "stay_range": (96,  168), "tugs": 1,
-          "cycle": 336, "count": 5,  "assigned_piers": ["P4","P5","P6"]},
+          "weather_limit": 1, "cycle": 336, "count": 5,  "assigned_piers": ["P4","P5","P6"]},
     "L": {"readiness": 63, "fatigue": 6.0, "stay_range": (168, 168), "tugs": 2,
-          "cycle": 168, "count": 4,  "assigned_piers": ["P1","P2","P7","P8"]},
+          "weather_limit": 1, "cycle": 168, "count": 4,  "assigned_piers": ["P1","P2","P7","P8"]},
     "P": {"readiness": 31, "fatigue": 1.0, "stay_range": (96,  144), "tugs": 1,
-          "cycle": 240, "count": 12, "assigned_piers": ["P3","P4","P5","P6"]},
+          "weather_limit": 0, "cycle": 240, "count": 12, "assigned_piers": ["P3","P4","P5","P6"]},
 }
 
 DEFAULT_HORIZON_H = 168
@@ -180,8 +187,10 @@ def mode_name(mode: str) -> str:
     return "CMOS_OLD" if mode == "GA" else mode
 
 
-def make_sim(scenario: List[Dict], mode: str, horizon_h: int, seed: int, weather_prob: Optional[float] = None):
-    """The simulator for a mode: "RL", "CMOS" and "FCFS" on the MICAI paper's rules, "CMOS_OLD" / "FCFS_OLD" on the older ones."""
+def make_sim(scenario: List[Dict], mode: str, horizon_h: int, seed: int, weather_prob: Optional[float] = None,
+             weather: Optional[Dict[str, Any]] = None):
+    """The simulator for a mode: "RL", "CMOS" and "FCFS" on the MICAI paper's rules, "CMOS_OLD" / "FCFS_OLD" on the older ones.
+    weather is a week from the weather app; the older modes cannot use it and keep their random weather."""
     mode = mode_name(mode)
     if mode in OLD_MODES:
         return NavalFinalOptimizer(scenario, mode=OLD_MODES[mode], record_log=False)
@@ -190,7 +199,8 @@ def make_sim(scenario: List[Dict], mode: str, horizon_h: int, seed: int, weather
     if mode not in RL_MODES or (mode == "RL" and not RL_AVAILABLE):
         raise RuntimeError(f"mode '{mode}' is not available, see the message at server start")
     return PolicyScheduler(scenario, mode=mode, horizon_h=horizon_h, seed=seed,
-                           weather_prob=_uncertainty["weather_prob"] if weather_prob is None else weather_prob)
+                           weather_prob=_uncertainty["weather_prob"] if weather_prob is None else weather_prob,
+                           weather=weather_link.levels(weather) if weather else None)
 
 
 def against_milp(milp_scenario: List[Dict], horizon_h: int, seed: int) -> Dict[str, Dict[str, float]]:
@@ -305,7 +315,8 @@ class Session:
         self.horizon_h  = horizon_h
         self.seed       = seed
         self.mode       = mode
-        self.sim        = make_sim(scenario, mode, horizon_h, seed)
+        self.sim        = make_sim(scenario, mode, horizon_h, seed, weather=_weather)
+        self.weather    = _weather if getattr(self.sim, "weather", None) else None
         self.sim.alpha  = alpha
         self.sim.beta   = beta
         self.sim.gamma  = gamma
@@ -320,7 +331,10 @@ class Session:
         self.sim.delta = delta
 
     def snapshot(self) -> Dict[str, Any]:
-        return snapshot_to_dict(self.sim, self.session_id, self.horizon_h)
+        snap = snapshot_to_dict(self.sim, self.session_id, self.horizon_h)
+        if self.weather:                                        # the last simulated tick; its level can differ if the operator set one
+            snap["weather"] = {"site": self.weather["site"], **weather_link.now(self.weather, self.sim.t - 1)}
+        return snap
 
 
 # Module-level session store
@@ -454,6 +468,7 @@ def health():
         "version":     "2.1.0",
         "milp":        MILP_AVAILABLE,
         "rl":          RL_AVAILABLE,
+        "weather":     "app" if _weather else "random",
         "sessions":    len(_sessions),
         "uncertainty": _uncertainty,
     }
@@ -512,6 +527,8 @@ def init_scenario(state: UnityState):
             seed=state.seed,
             mode=mode_name(state.mode),
         )
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     except Exception as e:
         raise HTTPException(500, f"Failed to create session: {e}")
 
@@ -534,7 +551,8 @@ def init_scenario(state: UnityState):
     counts_str = "  ".join(f"{k}:{v}" for k, v in sorted(type_counts.items()))
     print(f"[naval-api] NEW SESSION {sid[:8]}... | "
           f"{len(scenario)} vessels ({counts_str}) | "
-          f"horizon={state.horizon_h}h | seed={state.seed} | mode={session.mode}")
+          f"horizon={state.horizon_h}h | seed={state.seed} | mode={session.mode} | "
+          f"weather={'app, site ' + session.weather['site'] if session.weather else 'random'}")
 
     return {
         "session_id":   sid,
@@ -575,6 +593,38 @@ def step_forward(req: StepRequest):
         raise HTTPException(500, str(e))
 
 
+@app.post("/weather/collect", tags=["Weather app"])
+def collect_weather(twin: str = Query("berth-twin", pattern="^[a-z0-9-]+$", description="the twin's name in the weather app's link")):
+    """
+    Collect the week that was sent to this twin in the weather app.
+
+    Every simulation started after this runs in it, whichever scheduler is used, until DELETE /weather.
+    A running simulation keeps the weather it started with.
+    """
+    global _weather
+    try:
+        _weather = weather_link.collect(twin)
+    except weather_link.WeatherError as e:
+        raise HTTPException(409, str(e))
+    s = weather_link.summary(_weather)
+    print(f"[naval-api] WEATHER | site {s['site']}, {s['scenario']}, from {s['start']}, {s['hours']:g} h | hours at level {s['hours_at_level']}")
+    return {"ok": True, "weather": s}
+
+
+@app.get("/weather", tags=["Weather app"])
+def get_weather():
+    """What new simulations will use."""
+    return {"source": "app" if _weather else "random", "weather": weather_link.summary(_weather) if _weather else None}
+
+
+@app.delete("/weather", tags=["Weather app"])
+def forget_weather():
+    """Back to random weather for new simulations."""
+    global _weather
+    _weather = None
+    return {"ok": True, "source": "random"}
+
+
 @app.post("/set_weather", tags=["Simulation"])
 def set_weather(req: WeatherRequest):
     """
@@ -587,6 +637,8 @@ def set_weather(req: WeatherRequest):
     try:
         session.sim.weather_level = req.level
         session.sim.weather_rem   = int(req.duration_h * 2)
+        if session.weather:
+            session.sim.hold_weather(req.level, int(req.duration_h * 2))
         return {
             "ok":            True,
             "weather_level": session.sim.weather_level,
@@ -604,10 +656,8 @@ def set_weather_event(req: WeatherEventRequest):
 
     Workflow:
       1. Record metrics before change
-      2. Force weather onto sim (locks out random override for duration)
-      3. Re-evaluate all waiting vessels against new weather limit
-         - Vessels that can no longer berth due to weather get delayed
-         - Vessels that were delayed but can now berth get re-queued
+      2. Set the level for duration_h; the simulator holds the ships whose limit is lower
+      3. List the vessels that this holds, and until when at least
       4. Return before/after metrics + affected vessel list
     """
     session = _get_session(req.session_id)
@@ -625,54 +675,29 @@ def set_weather_event(req: WeatherEventRequest):
     old_level = sim.weather_level
 
     # ── Force weather ─────────────────────────────────────────────────────────
-    # Set level and a long rem so update_weather() won't randomise over it
+    ticks = int(req.duration_h * 2)
     sim.weather_level  = req.level
-    sim.weather_rem    = int(req.duration_h * 2) + 1   # +1 so first tick doesn't decrement to 0
-    sim._forced_weather = True   # flag checked in update_weather (see Naval_sim_core patch note)
+    sim.weather_rem    = ticks
+    if session.weather:
+        sim.hold_weather(req.level, ticks)
 
-    # ── Reschedule: find affected vessels ────────────────────────────────────
-    affected = []
+    # ── Who is affected ──────────────────────────────────────────────────────
+    # Only a list for the operator. The simulator itself holds these ships while the weather is above
+    # their limit and counts every half hour of it as delay.
+    affected  = []
     new_level = req.level
+    end       = t + ticks
 
-    for v in sim.scenario:
-        spec         = VESSEL_SPECS.get(v["type"], {})
-        weather_limit = spec.get("weather_limit", 0)
+    for v in sim.scenario:                                      # due to arrive, or waiting for a berth
+        if "act_dep" not in v and v["arr"] < end and new_level > VESSEL_SPECS[v["type"]]["weather_limit"]:
+            affected.append({"id": v["id"], "type": v["type"], "action": "arrival_delayed",
+                             "from": v["arr"] // 2, "to": end // 2})
 
-        # Vessel is waiting to arrive
-        if v["arr"] >= t:
-            if new_level > weather_limit:
-                # Weather too severe — push arrival forward by duration_h * 2 ticks
-                delay_ticks = int(req.duration_h * 2)
-                old_arr = v["arr"]
-                v["arr"] = max(v["arr"], t + delay_ticks)
-                if v["arr"] != old_arr:
-                    affected.append({
-                        "id":     v["id"],
-                        "type":   v["type"],
-                        "action": "arrival_delayed",
-                        "from":   old_arr // 2,
-                        "to":     v["arr"] // 2,
-                    })
-
-    # Berthed vessels that need to depart but weather prevents it
-    for pier, layers in sim.berths.items():
+    for pier, layers in sim.berths.items():                     # berthed, due to leave
         for l_idx, v in enumerate(layers):
-            if v is None:
-                continue
-            spec          = VESSEL_SPECS.get(v["type"], {})
-            weather_limit = spec.get("weather_limit", 0)
-            if new_level > weather_limit and v.get("act_dep", 9999) <= t + 4:
-                old_dep = v.get("act_dep", 0)
-                v["act_dep"] = t + int(req.duration_h * 2)
-                affected.append({
-                    "id":     v["id"],
-                    "type":   v["type"],
-                    "action": "departure_delayed",
-                    "pier":   pier,
-                    "layer":  l_idx,
-                    "from":   old_dep // 2,
-                    "to":     v["act_dep"] // 2,
-                })
+            if v and v["act_dep"] < end and new_level > VESSEL_SPECS[v["type"]]["weather_limit"]:
+                affected.append({"id": v["id"], "type": v["type"], "action": "departure_delayed",
+                                 "pier": pier, "layer": l_idx, "from": v["act_dep"] // 2, "to": end // 2})
 
     # ── Snapshot AFTER ───────────────────────────────────────────────────────
     metrics_after = {
@@ -772,11 +797,12 @@ def run_full(req: RunFullRequest):
     scenario = req.vessels or build_scenario(req.horizon_h, req.seed)
 
     def _run(mode: str) -> Dict[str, Any]:
-        sim = make_sim(scenario, mode, req.horizon_h, req.seed)
+        sim = make_sim(scenario, mode, req.horizon_h, req.seed, weather=_weather)
         t0  = time.time()
         sim.run(max_h=req.horizon_h)
         return {
             "mode":      mode_name(mode),
+            "weather":   "app" if getattr(sim, "weather", None) else "random",
             "elapsed_s": round(time.time() - t0, 3),
             "shifting":  sim.shifting,
             "fatigue":   round(sim.fatigue, 2),
@@ -790,6 +816,8 @@ def run_full(req: RunFullRequest):
                     "results": {mode: _run(mode) for mode in ("RL", "CMOS", "FCFS")}}
         return {"horizon_h": req.horizon_h, "seed": req.seed,
                 "results": _run(req.solver)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     except Exception as e:
         raise HTTPException(500, str(e))
 
