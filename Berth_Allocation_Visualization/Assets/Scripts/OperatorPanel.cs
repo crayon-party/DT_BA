@@ -5,7 +5,7 @@
  *
  * ── SECTION A: NEW SIMULATION ────────────────────────────────────────────────
  * Sets up a fresh simulation. Always resets the current session.
- * Inputs: Seed, Horizon (h), Vessel counts (K/F/L/P), Mode (GA/FCFS)
+ * Inputs: Seed, Horizon (h), Vessel counts (K/F/L/P), Mode (CMOS/RL/FCFS)
  * Button: "Start New Simulation" → POST /init_scenario (force_recalc:true)
  *
  * ── SECTION B: INJECT EVENT ──────────────────────────────────────────────────
@@ -67,7 +67,10 @@ public class OperatorPanel : MonoBehaviour
     public TMP_InputField vesselFInput;     // Frigate
     public TMP_InputField vesselLInput;     // Landing
     public TMP_InputField vesselPInput;     // Patrol
-    public TMP_Dropdown modeDropdown;     // GA / FCFS
+    public TMP_Dropdown modeDropdown;     // filled from MODES
+
+    // Schedulers in server.py, all on the MICAI paper's rules, so they can be compared. RL is the trained agent.
+    private static readonly string[] MODES = { "CMOS", "RL", "FCFS" };
 
     // ── Weight sliders (Objective Weights) ─────────────────────────────────
     [Header("Weight Sliders (0-1, sum enforced)")]
@@ -122,7 +125,7 @@ public class OperatorPanel : MonoBehaviour
         if (modeDropdown != null)
         {
             modeDropdown.ClearOptions();
-            modeDropdown.AddOptions(new System.Collections.Generic.List<string> { "GA", "FCFS" });
+            modeDropdown.AddOptions(new System.Collections.Generic.List<string>(MODES));
         }
 
         // Section B weather dropdown
@@ -166,7 +169,7 @@ public class OperatorPanel : MonoBehaviour
 
         int seed = ParseInt(seedInput, DEFAULT_SEED);
         int horizon = ParseInt(horizonInput, DEFAULT_HORIZON);
-        string mode = modeDropdown != null && modeDropdown.value == 1 ? "FCFS" : "GA";
+        string mode = modeDropdown != null ? MODES[modeDropdown.value] : MODES[0];
 
         // Vessel count overrides — only include types that were explicitly set
         int cK = ParseInt(vesselKInput, -1);
@@ -193,7 +196,7 @@ public class OperatorPanel : MonoBehaviour
 
     // =========================================================================
     // Section B — Inject Weather Event
-    // Never resets: mid-run intervention, GA reschedules from current tick
+    // Never resets: mid-run intervention, vessels rescheduled from current tick
     // =========================================================================
 
     public void OnInjectWeatherClicked()
@@ -208,7 +211,7 @@ public class OperatorPanel : MonoBehaviour
         int level = weatherDropdown != null ? weatherDropdown.value : 0;
         float duration = ParseFloat(durationInput, DEFAULT_DURATION);
 
-        SetStatus($"Injecting: {WeatherName(level)} for {duration}h — GA rescheduling...");
+        SetStatus($"Injecting: {WeatherName(level)} for {duration}h — rescheduling...");
         if (resultSection != null) resultSection.SetActive(false);
 
         // Wire weight sliders

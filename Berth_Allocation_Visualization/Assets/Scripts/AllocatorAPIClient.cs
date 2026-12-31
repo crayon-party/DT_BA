@@ -135,7 +135,8 @@ public class SolverResult
 public class CompareResults
 {
     public SolverResult MILP;
-    public SolverResult GA;
+    public SolverResult RL;
+    public SolverResult CMOS;
     public SolverResult FCFS;
 }
 
@@ -173,7 +174,7 @@ public class AllocatorAPIClient : MonoBehaviour
     [Header("Default Scenario")]
     public int HorizonH = 168;
     public int Seed = 42;
-    public string Mode = "GA";
+    public string Mode = "CMOS";
 
     // ── Runtime state ─────────────────────────────────────────────────────
 
@@ -416,7 +417,7 @@ public class AllocatorAPIClient : MonoBehaviour
     // Solvers
     // =====================================================================
 
-    /// <summary>Run solver to completion. solver: "GA" | "FCFS" | "BOTH"</summary>
+    /// <summary>Run solver to completion. solver: "RL" | "CMOS" | "FCFS" | "ALL"</summary>
     public IEnumerator RunFull(string solver, Action<string> onDone)
     {
         string body = $"{{\"horizon_h\":{HorizonH},\"seed\":{Seed}," +
@@ -438,7 +439,7 @@ public class AllocatorAPIClient : MonoBehaviour
         onDone?.Invoke(result.Ok ? result.Body : null);
     }
 
-    /// <summary>Run GA + FCFS + MILP on same scenario and get gap analysis.</summary>
+    /// <summary>Run RL + CMOS + FCFS + MILP on same scenario and get gap analysis.</summary>
     public IEnumerator Compare(Action<CompareResponse> onDone)
     {
         string body = $"{{\"horizon_h\":{HorizonH},\"seed\":{Seed}}}";

@@ -4,7 +4,7 @@
  * Two-way digital twin controller.
  *
  * Unity → Python:
- *   - Weather change  → POST /set_weather_event  (GA reschedules, returns diff)
+ *   - Weather change  → POST /set_weather_event  (vessels rescheduled, returns diff)
  *   - New scenario    → POST /init_scenario       (vessel count, horizon, seed)
  *   - Step / Play / Pause / Reset
  *
@@ -285,7 +285,7 @@ public class BerthController : AllocatorAPIClient
     // Scenario loader (called by OperatorPanel)
     // =========================================================================
 
-    public void LoadScenario(int seed, int horizonH, string mode = "GA",
+    public void LoadScenario(int seed, int horizonH, string mode = "CMOS",
                               int cK = -1, int cF = -1, int cL = -1, int cP = -1)
     {
         StopAutoStep();

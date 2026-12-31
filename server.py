@@ -12,7 +12,8 @@ Architecture
         v
   FastAPI server  (this file)
         |
-        +---> NavalFinalOptimizer  (naval_ga.py)        stateful per-session
+        +---> PolicyScheduler      (rl_scheduler.py)    RL, CMOS, FCFS; stateful per-session
+        +---> NavalFinalOptimizer  (Naval_sim_em_heuristics.py)  older rules: CMOS_OLD, FCFS_OLD
         +---> build_milp()         (naval_milp_benchmark.py)  stateless, optional
 
 Endpoints
@@ -25,7 +26,7 @@ Endpoints
   POST   /set_uncertainty             Update uncertainty params (applied on next init)
   POST   /run_full                    Run solver(s) to completion
   POST   /solve_milp                  Run MILP, return optimal schedule
-  POST   /compare                     GA + FCFS + MILP on same scenario
+  POST   /compare                     RL + CMOS + FCFS + MILP on same scenario
   GET    /sweep                       Benchmark N seeds, download CSV
   DELETE /session/{session_id}        Remove a session from memory
 
@@ -58,7 +59,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 # ---------------------------------------------------------------------------
-# Import GA  (Naval_sim_core.py)
+# Import the older simulator  (CMOS_OLD, FCFS_OLD)
 # ---------------------------------------------------------------------------
 try:
     from Naval_sim_em_heuristics import NavalFinalOptimizer, VESSEL_SPECS as _VESSEL_SPECS_IMPORT
@@ -75,11 +76,23 @@ except ImportError:
 # Import MILP (optional)
 # ---------------------------------------------------------------------------
 try:
-    from naval_milp_benchmark import build_milp, generate_small_scenario
+    from naval_milp_benchmark import build_milp, generate_scenario as generate_milp_scenario
     MILP_AVAILABLE = True
-except ImportError:
+except ImportError as e:
     MILP_AVAILABLE = False
-    print("[WARN] naval_milp_benchmark.py not found — MILP endpoints disabled.")
+    print(f"[WARN] MILP not loaded ({e}) — /solve_milp, /compare and /sweep disabled.")
+
+# ---------------------------------------------------------------------------
+# Import the RL agent (optional) — modes "RL", "CMOS" and "FCFS", see rl_scheduler.py
+# ---------------------------------------------------------------------------
+try:
+    from rl_scheduler import AGENT, MODES as RL_MODES, PolicyScheduler
+    RL_AVAILABLE = AGENT.exists()
+    if not RL_AVAILABLE:
+        print(f"[WARN] {AGENT.name} not found — mode 'RL' disabled.")
+except ImportError as e:
+    RL_AVAILABLE, RL_MODES = False, ()
+    print(f"[WARN] RL agent not loaded ({e}) — modes 'RL', 'CMOS' and 'FCFS' disabled.")
 
 
 # ===========================================================================
@@ -113,13 +126,13 @@ _uncertainty: Dict[str, Any] = {
 # Scenario generators
 # ===========================================================================
 
-def build_ga_scenario(
+def build_scenario(
     horizon_h: int = DEFAULT_HORIZON_H,
     seed: int = DEFAULT_SEED,
     vessel_counts: Dict[str, int] = None,   # override per-type counts e.g. {"K":2,"P":20}
 ) -> List[Dict[str, Any]]:
     """
-    Procedurally generate a vessel manifest in GA format (half-hour ticks).
+    Procedurally generate a vessel manifest for the simulators (half-hour ticks).
     Respects current _uncertainty params (stay_noise_frac, arrival_jitter).
     vessel_counts overrides the default count for each vessel type.
     """
@@ -153,12 +166,49 @@ def build_milp_scenario(
     horizon_h: int = DEFAULT_HORIZON_H,
     seed: int = DEFAULT_SEED,
 ) -> List[Dict[str, Any]]:
-    """Generate a vessel manifest in MILP format (hours)."""
-    if MILP_AVAILABLE:
-        return generate_small_scenario(horizon_h=horizon_h, seed=seed)
-    return [{"id": v["id"], "type": v["type"],
-             "arr_h": v["arr"] // 2, "stay_h": v["stay"]}
-            for v in build_ga_scenario(horizon_h, seed)]
+    """Generate a vessel manifest in MILP format (arr and stay in hours), the same one as in the paper."""
+    return generate_milp_scenario(horizon_h=horizon_h, seed=seed)
+
+
+# The older simulator (half the fatigue, a lunch break without tugs), only for reproducing earlier results.
+# The names on the right are its own; its "GA" is the older CMOS, it was never a genetic algorithm.
+OLD_MODES = {"CMOS_OLD": "GA", "FCFS_OLD": "FCFS"}
+
+
+def mode_name(mode: str) -> str:
+    """"GA" is the former name of CMOS_OLD; scenes saved in Unity may still send it."""
+    return "CMOS_OLD" if mode == "GA" else mode
+
+
+def make_sim(scenario: List[Dict], mode: str, horizon_h: int, seed: int, weather_prob: Optional[float] = None):
+    """The simulator for a mode: "RL", "CMOS" and "FCFS" on the MICAI paper's rules, "CMOS_OLD" / "FCFS_OLD" on the older ones."""
+    mode = mode_name(mode)
+    if mode in OLD_MODES:
+        return NavalFinalOptimizer(scenario, mode=OLD_MODES[mode], record_log=False)
+    if mode not in ("RL", "CMOS", "FCFS"):
+        raise ValueError(f"unknown mode '{mode}': use RL, CMOS, FCFS, CMOS_OLD or FCFS_OLD")
+    if mode not in RL_MODES or (mode == "RL" and not RL_AVAILABLE):
+        raise RuntimeError(f"mode '{mode}' is not available, see the message at server start")
+    return PolicyScheduler(scenario, mode=mode, horizon_h=horizon_h, seed=seed,
+                           weather_prob=_uncertainty["weather_prob"] if weather_prob is None else weather_prob)
+
+
+def against_milp(milp_scenario: List[Dict], horizon_h: int, seed: int) -> Dict[str, Dict[str, float]]:
+    """RL, CMOS and FCFS on a MILP scenario, in clear weather because the MILP has no weather."""
+    scenario = [{"id": v["id"], "type": v["type"], "arr": v["arr"] * 2, "arr_orig": v["arr"] * 2,
+                 "stay": v["stay"]} for v in milp_scenario]
+    out = {}
+    for mode in ("RL", "CMOS", "FCFS") if RL_AVAILABLE else ("CMOS", "FCFS"):
+        sim = make_sim(scenario, mode, horizon_h, seed, weather_prob=0.0)
+        sim.run()
+        out[mode] = {"shifting": sim.shifting, "fatigue": round(sim.fatigue, 2), "delay": round(sim.delay, 2),
+                     "combined": round(sim.shifting + sim.fatigue + sim.delay, 2)}
+    return out
+
+
+def percent(val: float, ref: float) -> Optional[float]:
+    """How far val is above ref, in percent of ref."""
+    return round((val - ref) / ref * 100, 1) if ref and ref > 0 else None
 
 
 # ===========================================================================
@@ -178,7 +228,7 @@ def snapshot_to_dict(sim: NavalFinalOptimizer, session_id: str = "",
       sim.weather_rem   - ticks remaining
       sim.shifting      - shift count
       sim.fatigue       - cumulative float
-      sim.delay         - cumulative float in ticks (divide by 2 for hours)
+      sim.delay         - cumulative float in hours (each half-hour tick of waiting adds 0.5)
       finished          - sim.t >= horizon_h * 2  (no is_finished() method)
     """
     # Berth occupancy
@@ -205,7 +255,7 @@ def snapshot_to_dict(sim: NavalFinalOptimizer, session_id: str = "",
     for v in sim.scenario:
         if v["id"] in berthed_ids:
             status = "berthed"
-        elif v.get("arr", 0) > sim.t:
+        elif v.get("arr", 0) > sim.t or "act_dep" not in v:   # no departure time yet: still waiting for a berth
             status = "queued"
         else:
             status = "departed"
@@ -230,9 +280,9 @@ def snapshot_to_dict(sim: NavalFinalOptimizer, session_id: str = "",
         "metrics": {
             "shifting":  sim.shifting,
             "fatigue":   round(sim.fatigue, 2),
-            "delay":     round(sim.delay / 2, 2),
+            "delay":     round(sim.delay, 2),
             "emissions": round(getattr(sim, "emissions", 0.0) / 1000, 2),  # kg → tonnes
-            "combined":  round(sim.shifting + sim.fatigue + sim.delay / 2, 2),
+            "combined":  round(sim.shifting + sim.fatigue + sim.delay, 2),
         },
         "berths":  berths,
         "vessels": vessels,
@@ -255,7 +305,7 @@ class Session:
         self.horizon_h  = horizon_h
         self.seed       = seed
         self.mode       = mode
-        self.sim        = NavalFinalOptimizer(scenario, mode=mode, record_log=False)
+        self.sim        = make_sim(scenario, mode, horizon_h, seed)
         self.sim.alpha  = alpha
         self.sim.beta   = beta
         self.sim.gamma  = gamma
@@ -299,7 +349,7 @@ class UnityState(BaseModel):
     scenario:         List[Dict[str, Any]] = Field(default_factory=list)
     horizon_h:        int                  = Field(DEFAULT_HORIZON_H)
     seed:             int                  = Field(DEFAULT_SEED)
-    mode:             str                  = Field("GA", description="'GA' or 'FCFS'")
+    mode:             str                  = Field("CMOS", description="'RL' (trained agent), 'CMOS' or 'FCFS'; 'CMOS_OLD' / 'FCFS_OLD': older rules")
     vessel_counts:    Optional[Dict[str, int]] = Field(None,
                           description="Override vessel count per type e.g. {K:2, F:8, L:4, P:20}")
     current_time:     int                  = Field(0, ge=0,
@@ -324,14 +374,14 @@ class WeatherRequest(BaseModel):
 
 
 class WeatherEventRequest(BaseModel):
-    """Operator-triggered weather change — causes GA reschedule."""
+    """Operator-triggered weather change — reschedules the affected vessels."""
     session_id:  str
     level:       int   = Field(..., ge=0, le=3)
     duration_h:  float = Field(8.0, gt=0)
 
 
 class WeightRequest(BaseModel):
-    """Operator priority weights for the multi-objective GA fitness function."""
+    """Operator priority weights for the multi-objective CMOS fitness function (RL and FCFS do not use them)."""
     session_id: str
     alpha: float = Field(0.25, ge=0.0, le=1.0, description="Shifting weight")
     beta:  float = Field(0.25, ge=0.0, le=1.0, description="Fatigue weight")
@@ -349,8 +399,8 @@ class UncertaintyRequest(BaseModel):
 class RunFullRequest(BaseModel):
     horizon_h: int                        = Field(DEFAULT_HORIZON_H)
     seed:      int                        = Field(DEFAULT_SEED)
-    solver:    str                        = Field("GA",
-                                                  description="'GA' | 'FCFS' | 'BOTH'")
+    solver:    str                        = Field("CMOS",
+                                                  description="'RL' | 'CMOS' | 'FCFS' | 'ALL' (these three) | 'CMOS_OLD' | 'FCFS_OLD' (older rules)")
     vessels:   Optional[List[Dict[str, Any]]] = None
 
 
@@ -403,6 +453,7 @@ def health():
         "status":      "ok",
         "version":     "2.1.0",
         "milp":        MILP_AVAILABLE,
+        "rl":          RL_AVAILABLE,
         "sessions":    len(_sessions),
         "uncertainty": _uncertainty,
     }
@@ -450,7 +501,7 @@ def init_scenario(state: UnityState):
         return {"session_id": sid, "reused": True,
                 "state": _sessions[sid].snapshot()}
 
-    scenario = state.scenario if state.scenario else build_ga_scenario(
+    scenario = state.scenario if state.scenario else build_scenario(
         state.horizon_h, state.seed, state.vessel_counts)
 
     try:
@@ -459,7 +510,7 @@ def init_scenario(state: UnityState):
             scenario=scenario,
             horizon_h=state.horizon_h,
             seed=state.seed,
-            mode=state.mode,
+            mode=mode_name(state.mode),
         )
     except Exception as e:
         raise HTTPException(500, f"Failed to create session: {e}")
@@ -483,7 +534,7 @@ def init_scenario(state: UnityState):
     counts_str = "  ".join(f"{k}:{v}" for k, v in sorted(type_counts.items()))
     print(f"[naval-api] NEW SESSION {sid[:8]}... | "
           f"{len(scenario)} vessels ({counts_str}) | "
-          f"horizon={state.horizon_h}h | seed={state.seed} | mode={state.mode}")
+          f"horizon={state.horizon_h}h | seed={state.seed} | mode={session.mode}")
 
     return {
         "session_id":   sid,
@@ -492,7 +543,7 @@ def init_scenario(state: UnityState):
         "vessel_counts": type_counts,   # e.g. {"K":3,"F":5,"L":4,"P":12}
         "horizon_h":    state.horizon_h,
         "seed":         state.seed,
-        "mode":         state.mode,
+        "mode":         session.mode,
         "state":        session.snapshot(),
     }
 
@@ -549,7 +600,7 @@ def set_weather(req: WeatherRequest):
 @app.post("/set_weather_event", tags=["Simulation"])
 def set_weather_event(req: WeatherEventRequest):
     """
-    Operator-triggered weather change with GA reschedule.
+    Operator-triggered weather change; reschedules the affected vessels.
 
     Workflow:
       1. Record metrics before change
@@ -567,8 +618,8 @@ def set_weather_event(req: WeatherEventRequest):
     metrics_before = {
         "shifting": sim.shifting,
         "fatigue":  round(sim.fatigue, 2),
-        "delay":    round(sim.delay / 2, 2),
-        "combined": round(sim.shifting + sim.fatigue + sim.delay / 2, 2),
+        "delay":    round(sim.delay, 2),
+        "combined": round(sim.shifting + sim.fatigue + sim.delay, 2),
     }
 
     old_level = sim.weather_level
@@ -627,8 +678,8 @@ def set_weather_event(req: WeatherEventRequest):
     metrics_after = {
         "shifting": sim.shifting,
         "fatigue":  round(sim.fatigue, 2),
-        "delay":    round(sim.delay / 2, 2),
-        "combined": round(sim.shifting + sim.fatigue + sim.delay / 2, 2),
+        "delay":    round(sim.delay, 2),
+        "combined": round(sim.shifting + sim.fatigue + sim.delay, 2),
     }
 
     weather_names = {0: "Clear", 1: "Light", 2: "Moderate", 3: "Storm"}
@@ -660,7 +711,7 @@ def set_weather_event(req: WeatherEventRequest):
 @app.post("/set_weights", tags=["Simulation"])
 def set_weights(req: WeightRequest):
     """
-    Update the multi-objective GA priority weights mid-simulation.
+    Update the multi-objective CMOS priority weights mid-simulation.
 
     Weights must sum to 1.0 (Unity enforces this via slider constraint).
     Takes effect on the very next sim.step() call.
@@ -715,28 +766,28 @@ def run_full(req: RunFullRequest):
     """
     Run solver(s) to completion on a fresh scenario (blocking).
 
-    solver: "GA" | "FCFS" | "BOTH"
+    solver: "RL" | "CMOS" | "FCFS" | "ALL" (these three, same rules) | "CMOS_OLD" | "FCFS_OLD" (older rules)
     Use /init_scenario + /step_forward for frame-by-frame control.
     """
-    scenario = req.vessels or build_ga_scenario(req.horizon_h, req.seed)
+    scenario = req.vessels or build_scenario(req.horizon_h, req.seed)
 
     def _run(mode: str) -> Dict[str, Any]:
-        sim = NavalFinalOptimizer(scenario, mode=mode, record_log=False)
+        sim = make_sim(scenario, mode, req.horizon_h, req.seed)
         t0  = time.time()
-        res = sim.run(max_h=req.horizon_h)
+        sim.run(max_h=req.horizon_h)
         return {
-            "mode":      mode,
+            "mode":      mode_name(mode),
             "elapsed_s": round(time.time() - t0, 3),
-            "shifting":  res["shifting"],
-            "fatigue":   round(res["fatigue"], 2),
-            "delay":     round(res["delay"] / 2, 2),
-            "combined":  round(res["shifting"] + res["fatigue"] + res["delay"] / 2, 2),
+            "shifting":  sim.shifting,
+            "fatigue":   round(sim.fatigue, 2),
+            "delay":     round(sim.delay, 2),
+            "combined":  round(sim.shifting + sim.fatigue + sim.delay, 2),
         }
 
     try:
-        if req.solver == "BOTH":
+        if req.solver == "ALL":
             return {"horizon_h": req.horizon_h, "seed": req.seed,
-                    "results": {"GA": _run("GA"), "FCFS": _run("FCFS")}}
+                    "results": {mode: _run(mode) for mode in ("RL", "CMOS", "FCFS")}}
         return {"horizon_h": req.horizon_h, "seed": req.seed,
                 "results": _run(req.solver)}
     except Exception as e:
@@ -751,7 +802,7 @@ def solve_milp(req: MilpRequest):
     Returns full per-vessel assignments for the Unity visualiser.
     """
     if not MILP_AVAILABLE:
-        raise HTTPException(501, "naval_milp_benchmark.py not found alongside server.")
+        raise HTTPException(501, "The MILP is not available, see the message at server start.")
     try:
         scenario = req.vessels or build_milp_scenario(req.horizon_h, req.seed)
         t0  = time.time()
@@ -782,55 +833,39 @@ def solve_milp(req: MilpRequest):
 @app.post("/compare", tags=["Solvers"])
 def compare(req: CompareRequest):
     """
-    Run GA, FCFS, and MILP on the SAME scenario, return gap analysis.
+    Run RL, CMOS, FCFS and MILP on the SAME scenario (paper's rules, clear weather), return gap analysis.
     Use for Unity results panels or research dashboards.
+
+    gap_vs_milp          % above the MILP cost
+    improvement_vs_fcfs  % below the FCFS cost
     """
     if not MILP_AVAILABLE:
-        raise HTTPException(501, "naval_milp_benchmark.py not found alongside server.")
+        raise HTTPException(501, "The MILP is not available, see the message at server start.")
     try:
         milp_scenario = build_milp_scenario(req.horizon_h, req.seed)
-        ga_scenario   = [{"id": v["id"], "type": v["type"],
-                          "arr": v["arr_h"] * 2, "arr_orig": v["arr_h"] * 2,
-                          "stay": v["stay_h"]} for v in milp_scenario]
 
         t0   = time.time()
         milp = build_milp(milp_scenario, horizon_h=req.horizon_h,
                           time_limit_s=req.time_limit_s)
         t_milp = round(time.time() - t0, 2)
-
-        def _run(mode: str) -> Dict[str, Any]:
-            sim = NavalFinalOptimizer(ga_scenario, mode=mode, record_log=False)
-            res = sim.run(max_h=req.horizon_h)
-            return {"shifting": res["shifting"],
-                    "fatigue":  round(res["fatigue"], 2),
-                    "delay":    round(res["delay"] / 2, 2)}
-
-        ga   = _run("GA")
-        fcfs = _run("FCFS")
-
         milp_c = round(milp["shifting"] + milp["fatigue"] + milp["delay"], 2)
-        ga_c   = round(ga["shifting"]   + ga["fatigue"]   + ga["delay"],   2)
-        fcfs_c = round(fcfs["shifting"] + fcfs["fatigue"] + fcfs["delay"],  2)
 
-        def _gap(val: float, ref: float) -> Optional[float]:
-            return round((val - ref) / ref * 100, 1) if ref and ref > 0 else None
+        res     = against_milp(milp_scenario, req.horizon_h, req.seed)
+        fcfs_c  = res["FCFS"]["combined"]
+        results = {"MILP": {**{k: milp[k] for k in ("shifting","fatigue","delay")},
+                            "combined": milp_c, "gap_vs_milp": 0.0,
+                            "status": milp["status"]}}
+        for mode, r in res.items():
+            better = percent(r["combined"], fcfs_c)
+            results[mode] = {**r, "gap_vs_milp": percent(r["combined"], milp_c),
+                             "improvement_vs_fcfs": None if mode == "FCFS" or better is None else -better}
 
         return {
             "horizon_h":    req.horizon_h,
             "seed":         req.seed,
             "n_vessels":    milp["n_vessels"],
             "milp_solve_s": t_milp,
-            "results": {
-                "MILP": {**{k: milp[k] for k in ("shifting","fatigue","delay")},
-                         "combined": milp_c, "gap_vs_milp": 0.0,
-                         "status": milp["status"]},
-                "GA":   {**ga,   "combined": ga_c,
-                         "gap_vs_milp": _gap(ga_c, milp_c),
-                         "improvement_vs_fcfs": _gap(fcfs_c, ga_c)},
-                "FCFS": {**fcfs, "combined": fcfs_c,
-                         "gap_vs_milp": _gap(fcfs_c, milp_c),
-                         "improvement_vs_fcfs": None},
-            },
+            "results":      results,
             "milp_schedule": milp["assignments"],
         }
     except Exception as e:
@@ -849,48 +884,32 @@ def sweep(
     start_seed:   int = Query(0),
 ):
     """
-    Benchmark MILP vs GA vs FCFS across N seeds. Returns CSV for download.
+    Benchmark MILP vs RL vs CMOS vs FCFS across N seeds (paper's rules, clear weather). Returns CSV for download.
 
     curl "http://localhost:8000/sweep?n_seeds=20" -o sweep.csv
     """
     if not MILP_AVAILABLE:
-        raise HTTPException(501, "naval_milp_benchmark.py not found alongside server.")
+        raise HTTPException(501, "The MILP is not available, see the message at server start.")
 
     rows: List[Dict[str, Any]] = []
     for i in range(n_seeds):
         seed = start_seed + i
         try:
             milp_scenario = build_milp_scenario(horizon_h, seed)
-            ga_scenario   = [{"id": v["id"], "type": v["type"],
-                               "arr": v["arr_h"] * 2, "arr_orig": v["arr_h"] * 2,
-                               "stay": v["stay_h"]} for v in milp_scenario]
 
             t0   = time.time()
             milp = build_milp(milp_scenario, horizon_h=horizon_h,
                               time_limit_s=time_limit_s)
             t_milp = round(time.time() - t0, 2)
-
-            def _c(mode: str) -> float:
-                sim = NavalFinalOptimizer(ga_scenario, mode=mode, record_log=False)
-                res = sim.run(max_h=horizon_h)
-                return round(res["shifting"] + res["fatigue"] + res["delay"] / 2, 2)
-
-            ga_c   = _c("GA")
-            fcfs_c = _c("FCFS")
             milp_c = round(milp["shifting"] + milp["fatigue"] + milp["delay"], 2)
-
-            def _gap(val: float, ref: float) -> Optional[float]:
-                return round((val - ref) / ref * 100, 1) if ref and ref > 0 else None
+            cost   = {k.lower(): r["combined"] for k, r in against_milp(milp_scenario, horizon_h, seed).items()}
 
             rows.append({
                 "seed":           seed,
                 "n_vessels":      milp["n_vessels"],
                 "milp":           milp_c,
-                "ga":             ga_c,
-                "fcfs":           fcfs_c,
-                "ga_gap_pct":     _gap(ga_c,   milp_c),
-                "fcfs_gap_pct":   _gap(fcfs_c, milp_c),
-                "ga_vs_fcfs_pct": _gap(fcfs_c, ga_c),
+                **cost,
+                **{f"{k}_gap_pct": percent(c, milp_c) for k, c in cost.items()},
                 "milp_status":    milp["status"],
                 "milp_solve_s":   t_milp,
             })
@@ -906,7 +925,7 @@ def sweep(
     return StreamingResponse(
         iter([buf.getvalue()]),
         media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=milp_ga_gap_sweep.csv"},
+        headers={"Content-Disposition": "attachment; filename=milp_gap_sweep.csv"},
     )
 
 
