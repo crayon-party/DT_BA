@@ -95,6 +95,8 @@ public class SimSnapshot
     public string mode;
     public bool feed;                // the weather app answers
     public int weather_version;      // goes up when the weather ahead changes: ask /timeline again
+    public int seed;
+    public float[] weights;          // priorities: shifting, fatigue, delay, emissions
     public AppWeather weather;       // only when the week comes from the weather app; otherwise site is empty
 }
 
@@ -263,7 +265,7 @@ public class AllocatorAPIClient : MonoBehaviour
         string customVessels = null,
         bool forceRecalc = false,
         string vesselCountsJson = null,
-        string sameWeatherAs = null)            // Reset: the run to repeat, so it keeps its weather
+        string more = null)                     // extra fields for the server, as JSON without braces
     {
         string vessels = customVessels ?? "null";
         string vesselCounts = vesselCountsJson ?? "null";
@@ -274,13 +276,14 @@ public class AllocatorAPIClient : MonoBehaviour
             "\"current_time\":0," +
             "\"force_recalc\":" + (forceRecalc ? "true" : "false") + "," +
             "\"vessels\":" + vessels + "," +
-            "\"vessel_counts\":" + vesselCounts + "," +
-            "\"same_weather_as\":" + (string.IsNullOrEmpty(sameWeatherAs) ? "null" : "\"" + sameWeatherAs + "\"") +
+            "\"vessel_counts\":" + vesselCounts +
+            (string.IsNullOrEmpty(more) ? "" : "," + more) +
             "}";
 
         var result = new HttpResult();
         yield return Post("/init_scenario", body, result);
 
+        LastProblem = result.Ok ? null : result.Body;
         if (!result.Ok)
         {
             onDone?.Invoke(null);
@@ -288,11 +291,36 @@ public class AllocatorAPIClient : MonoBehaviour
         }
 
         var resp = JsonUtility.FromJson<InitResponse>(result.Body);
+        NewRun();
         SessionId = resp.session_id;
         CurrentState = resp.state;
         OnStateUpdate?.Invoke(CurrentState);
         Debug.Log($"[NavalApi] Session ready: {resp.session_id} ({resp.vessels} vessels)");
         onDone?.Invoke(resp);
+    }
+
+    /// <summary>Why the last InitScenario failed; null if it did not.</summary>
+    public string LastProblem { get; private set; }
+
+    /// <summary>Called when a new run is ready, before its first state is shown.</summary>
+    protected virtual void NewRun() { }
+
+    /// <summary>Shows a state that came with another answer (weather event, undo).</summary>
+    public void TakeState(SimSnapshot state)
+    {
+        if (state == null || state.metrics == null) return;
+        CurrentState = state;
+        UpdateVisualization(state);
+        OnStateUpdate?.Invoke(state);
+    }
+
+    /// <summary>Any request: GET without a body, POST with one. Gives the answer as JSON, or the problem in words.</summary>
+    public IEnumerator Ask(string endpoint, string body, Action<bool, string> onDone, int timeoutSeconds = 30)
+    {
+        var result = new HttpResult();
+        if (body == null) yield return Get(endpoint, result, timeoutSeconds);
+        else yield return Post(endpoint, body, result, timeoutSeconds);
+        onDone?.Invoke(result.Ok, result.Body);
     }
 
     /// <summary>
@@ -532,21 +560,33 @@ public class AllocatorAPIClient : MonoBehaviour
     // No lambdas with yield anywhere below
     // =====================================================================
 
-    private IEnumerator Get(string endpoint, HttpResult result)
+    private IEnumerator Get(string endpoint, HttpResult result, int timeoutSeconds = 10)
     {
         using var req = UnityWebRequest.Get(ServerUrl + endpoint);
-        req.timeout = 10;
+        req.timeout = timeoutSeconds;
         yield return req.SendWebRequest();
+        Read(req, "GET " + endpoint, result);
+    }
 
+    // The answer, or the problem in words: the server explains most of them
+    private void Read(UnityWebRequest req, string what, HttpResult result)
+    {
         result.Ok = req.result == UnityWebRequest.Result.Success;
         result.Body = result.Ok ? req.downloadHandler.text : req.error;
+        if (result.Ok) return;
 
-        if (!result.Ok)
+        try
         {
-            Debug.LogError($"[NavalApi] GET {endpoint}: {req.error}");
-            OnApiError?.Invoke(req.error);
+            string why = JsonUtility.FromJson<Problem>(req.downloadHandler.text)?.detail;
+            if (!string.IsNullOrEmpty(why)) result.Body = why;
         }
+        catch (ArgumentException) { }                               // not JSON: keep the short error
+        Debug.LogWarning($"[NavalApi] {what}: {result.Body}");
+        if (req.result == UnityWebRequest.Result.ConnectionError) OnApiError?.Invoke(result.Body);
     }
+
+    [Serializable]
+    private class Problem { public string detail; }
 
     private IEnumerator Post(string endpoint, string jsonBody,
                               HttpResult result, int timeoutSeconds = 30)
@@ -560,15 +600,7 @@ public class AllocatorAPIClient : MonoBehaviour
         };
         req.SetRequestHeader("Content-Type", "application/json");
         yield return req.SendWebRequest();
-
-        result.Ok = req.result == UnityWebRequest.Result.Success;
-        result.Body = result.Ok ? req.downloadHandler.text : req.error;
-
-        if (!result.Ok)
-        {
-            Debug.LogError($"[NavalApi] POST {endpoint}: {req.error}");
-            OnApiError?.Invoke(req.error);
-        }
+        Read(req, "POST " + endpoint, result);
     }
 }
 

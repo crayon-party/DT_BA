@@ -72,7 +72,7 @@
                         <VectorIcon name="vessels-arrow" icon="chevron-down" class="icon strong" />
                     </ui:VisualElement>
                     <ui:VisualElement name="vessels-body" class="panel-body vessels-body hidden">
-                        <ui:ScrollView name="vessel-list" class="vessel-list" horizontal-scroller-visibility="Hidden" />
+                        <ui:ScrollView name="vessel-list" class="vessel-list thin-scroll" horizontal-scroller-visibility="Hidden" />
                     </ui:VisualElement>
                 </ui:VisualElement>
                 <ui:VisualElement class="panel left-panel">
@@ -106,10 +106,40 @@
                 </ui:VisualElement>
             </ui:VisualElement>
 
-            <!-- Until step 3 this opens the old operator panel -->
-            <ui:VisualElement name="scenario" class="panel scenario-closed">
-                <ui:Label text="Scenario" class="panel-title" />
-                <VectorIcon icon="chevron-down" class="icon strong" />
+            <!-- Scenario tab and its New scenario window, run by BerthTwinScenario.cs -->
+            <ui:VisualElement class="right" picking-mode="Ignore">
+                <ui:VisualElement class="panel left-panel left-long">
+                    <ui:VisualElement name="scenario-head" class="panel-head">
+                        <VectorIcon icon="settings" class="panel-icon strong" />
+                        <ui:Label text="Scenario" class="panel-title" />
+                        <ui:VisualElement class="panel-now" />
+                        <VectorIcon name="scenario-arrow" icon="chevron-down" class="icon strong" />
+                    </ui:VisualElement>
+                    <ui:VisualElement name="scenario-body" class="panel-body vessels-body hidden">
+                        <ui:ScrollView name="scenario-scroll" class="thin-scroll scenario-scroll" horizontal-scroller-visibility="Hidden">
+                            <ui:VisualElement class="section-title"><VectorIcon icon="robot" class="panel-icon strong" /><ui:Label text="This run" class="row-title" /></ui:VisualElement>
+                            <ui:Label name="run-text" class="small" />
+                            <ui:VisualElement name="new-scenario" class="button text-button button-wide"><VectorIcon icon="robot" class="icon button-icon" /><ui:Label text="New scenario" class="button-name" /></ui:VisualElement>
+                            <ui:VisualElement class="section-line" />
+                            <ui:VisualElement class="section-title"><VectorIcon icon="priorities" class="panel-icon strong" /><ui:Label text="Priorities" class="row-title" /></ui:VisualElement>
+                            <ui:Label name="priority-note" class="small" />
+                            <ui:VisualElement name="priorities" />
+                            <ui:VisualElement name="apply-priorities" class="button text-button button-wide"><ui:Label text="Apply priorities" class="button-name" /></ui:VisualElement>
+                            <ui:VisualElement class="section-line" />
+                            <ui:VisualElement class="section-title"><VectorIcon icon="rain" class="panel-icon strong" /><ui:Label text="Weather event" class="row-title" /></ui:VisualElement>
+                            <ui:VisualElement name="event-level" class="gap-top" />
+                            <ui:VisualElement class="event-row">
+                                <ui:VisualElement class="field-box field-short"><ui:Label text="Lasts (hours)" class="small" /><ui:TextField name="event-hours" class="field" /></ui:VisualElement>
+                                <ui:VisualElement name="reschedule" class="button text-button button-main"><VectorIcon icon="sync" class="icon button-icon" /><ui:Label text="Reschedule" class="button-name" /></ui:VisualElement>
+                            </ui:VisualElement>
+                            <ui:VisualElement name="event-result" class="hidden">
+                                <ui:Label name="event-title" class="row-title event-title" />
+                                <ui:VisualElement name="event-list" />
+                                <ui:VisualElement class="button-row"><ui:VisualElement name="event-undo" class="button text-button button-half"><VectorIcon icon="undo" class="icon button-icon" /><ui:Label text="Undo" class="button-name" /></ui:VisualElement><ui:VisualElement name="event-keep" class="button text-button button-half button-main button-last"><VectorIcon icon="check" class="icon button-icon" /><ui:Label text="Keep" class="button-name" /></ui:VisualElement></ui:VisualElement>
+                            </ui:VisualElement>
+                        </ui:ScrollView>
+                    </ui:VisualElement>
+                </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
 
@@ -129,6 +159,57 @@
                     <ui:VisualElement name="levels" class="levels" />
                     <ui:VisualElement name="moves" class="layer" />
                     <ui:VisualElement name="now" class="now" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement name="new-window" class="shade hidden">
+            <ui:VisualElement class="panel window">
+                <ui:VisualElement class="window-head">
+                    <VectorIcon icon="robot" class="icon strong" />
+                    <ui:Label text="New scenario" class="window-title" />
+                    <ui:VisualElement name="new-close" class="flat-button"><VectorIcon icon="close" class="icon strong" /></ui:VisualElement>
+                </ui:VisualElement>
+                <ui:VisualElement class="window-body">
+                    <ui:VisualElement class="window-side">
+                        <ui:Label text="Port" class="row-title" />
+                        <ui:VisualElement class="port-row">
+                            <VectorIcon icon="moored" class="icon strong" />
+                            <ui:VisualElement class="port-text"><ui:Label text="Current port" class="row-title" /><ui:Label text="8 piers | 19 berths | 6 tugs" class="small" /></ui:VisualElement>
+                            <ui:VisualElement name="change-port" class="button text-button "><ui:Label text="Change port" class="button-name" /></ui:VisualElement>
+                        </ui:VisualElement>
+                        <ui:Label text="Vessels" class="row-title section-next" />
+                        <ui:VisualElement name="new-ships" class="field-row" />
+                        <ui:VisualElement name="upload-csv" class="button text-button button-wide"><VectorIcon icon="upload" class="icon button-icon" /><ui:Label text="Upload CSV" class="button-name" /></ui:VisualElement>
+                        <ui:Label text="Run" class="row-title section-next" />
+                        <ui:VisualElement class="field-row"><ui:VisualElement class="field-box "><ui:Label text="Horizon (h)" class="small" /><ui:TextField name="new-horizon" class="field" /></ui:VisualElement><ui:VisualElement class="field-box "><ui:Label text="Seed" class="small" /><ui:TextField name="new-seed" class="field" /></ui:VisualElement></ui:VisualElement>
+                        <ui:VisualElement name="new-mode" class="gap-top" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="window-side window-side-last">
+                        <ui:Label text="Weather" class="row-title" />
+                        <ui:VisualElement name="new-weather" class="gap-top" />
+                        <ui:VisualElement name="feed">
+                            <ui:VisualElement name="feed-closed" class="feed-closed hidden">
+                                <VectorIcon icon="wind" class="icon strong" />
+                                <ui:VisualElement class="port-text"><ui:Label name="feed-problem" class="row-title feed-problem" /><ui:Label name="feed-help" class="small feed-help" /></ui:VisualElement>
+                                <ui:VisualElement name="feed-again" class="button text-button"><ui:Label text="Try again" class="button-name" /></ui:VisualElement>
+                            </ui:VisualElement>
+                            <ui:VisualElement name="feed-fields">
+                                <ui:VisualElement class="field-row"><ui:VisualElement class="field-box"><ui:Label text="Site" class="small" /><ui:VisualElement name="feed-site" /></ui:VisualElement><ui:VisualElement class="field-box"><ui:Label text="Weather" class="small" /><ui:VisualElement name="feed-kind" /></ui:VisualElement></ui:VisualElement>
+                                <ui:VisualElement class="field-row"><ui:VisualElement class="field-box"><ui:Label name="feed-year-label" text="Year" class="small" /><ui:TextField name="feed-year" class="field" /></ui:VisualElement><ui:VisualElement class="field-box "><ui:Label text="Start date" class="small" /><ui:TextField name="feed-date" class="field" /></ui:VisualElement></ui:VisualElement>
+                                <ui:Label name="feed-note" class="small feed-note" />
+                                <ui:VisualElement name="feed-storms" class="feed-storms" />
+                            </ui:VisualElement>
+                        </ui:VisualElement>
+                        <ui:Label text="Starting priorities" class="row-title section-next" />
+                        <ui:Label name="new-priority-note" class="small" />
+                        <ui:VisualElement name="new-priorities" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+                <ui:VisualElement class="window-foot">
+                    <ui:VisualElement class="window-notes"><ui:Label name="new-ends" class="small" /><ui:Label name="new-note" class="row-title window-note" /></ui:VisualElement>
+                    <ui:VisualElement name="new-cancel" class="button text-button "><ui:Label text="Cancel" class="button-name" /></ui:VisualElement>
+                    <ui:VisualElement name="new-start" class="button text-button button-main button-last"><VectorIcon icon="play" class="icon button-icon" /><ui:Label text="Start simulation" class="button-name" /></ui:VisualElement>
                 </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>

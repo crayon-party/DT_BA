@@ -313,10 +313,6 @@ public class BerthController : AllocatorAPIClient
         Mode = mode;
         _vesselCounts = BuildVesselCountsJson(cK, cF, cL, cP);
 
-        // Destroy old ship GameObjects before creating new scenario
-        if (portVisualizer != null)
-            portVisualizer.ClearAllShips();
-
         InitResponse resp = null;
         yield return StartCoroutine(InitScenario(
             horizonH: horizonH,
@@ -331,6 +327,40 @@ public class BerthController : AllocatorAPIClient
     }
 
     private string _vesselCounts = "null";
+
+    // The ships of the run before go away
+    protected override void NewRun()
+    {
+        if (portVisualizer != null) portVisualizer.ClearAllShips();
+    }
+
+    /// <summary>
+    /// New scenario from the window. ships: K, F, L, P. more: extra fields for /init_scenario, as JSON without braces.
+    /// If it cannot start, the run on the screen goes on and onDone gets the reason; otherwise onDone gets null.
+    /// </summary>
+    public IEnumerator StartRun(int seed, int horizonH, string mode, int[] ships, string more, System.Action<string> onDone)
+    {
+        bool wasRunning = IsRunning;
+        StopAutoStep();
+        string counts = BuildVesselCountsJson(ships[0], ships[1], ships[2], ships[3]);
+
+        InitResponse resp = null;
+        yield return StartCoroutine(InitScenario(horizonH, seed, mode, r => resp = r, forceRecalc: true, vesselCountsJson: counts, more: more));
+        if (resp == null)
+        {
+            if (wasRunning) StartAutoStep(playbackInterval);
+            onDone?.Invoke(LastProblem ?? "The run did not start");
+            yield break;
+        }
+
+        HorizonH = horizonH;                                        // Reset starts this scenario again
+        Seed = seed;
+        Mode = mode;
+        _vesselCounts = counts;
+        LogSessionReady(resp);
+        StartAutoStep(playbackInterval);
+        onDone?.Invoke(null);
+    }
 
     private static string BuildVesselCountsJson(int cK, int cF, int cL, int cP)
     {
@@ -378,8 +408,11 @@ public class BerthController : AllocatorAPIClient
 
     private IEnumerator ResetAndPlay()
     {
-        if (portVisualizer != null)
-            portVisualizer.ClearAllShips();
+        // The same weather and priorities as the run on the screen
+        string more = string.IsNullOrEmpty(SessionId) ? null : "\"same_weather_as\":\"" + SessionId + "\"";
+        float[] w = CurrentState?.weights;
+        if (more != null && w != null && w.Length == 4)
+            more += ",\"weights\":[" + string.Join(",", System.Array.ConvertAll(w, x => x.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture))) + "]";
 
         yield return StartCoroutine(InitScenario(
             horizonH: HorizonH,
@@ -387,7 +420,7 @@ public class BerthController : AllocatorAPIClient
             mode: Mode,
             forceRecalc: true,
             vesselCountsJson: _vesselCounts,
-            sameWeatherAs: SessionId
+            more: more
         ));
         Debug.Log("[BerthController] Reset complete — restarting.");
         StartAutoStep(playbackInterval);

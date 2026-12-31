@@ -11,7 +11,9 @@ The twin uses the weather LEVEL (0-3) of every half-hour step. Wind, gust and wa
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta
 
 APP = os.environ.get("WEATHER_APP", "http://localhost:8100")
 FORMAT = "weather episode v1"
@@ -83,3 +85,57 @@ def peak(ep, tick, hours=24):
     """The strongest wind and highest waves around a tick, for the storm warning."""
     rows = ep["weather"][max(tick - hours * 2, 0):tick + hours * 2 + 1]
     return {k: max(r[k] for r in rows) for k in ("wind_kt", "hs_m")}
+
+
+# ── Choosing a week from the twin (New scenario > Weather feed) ──────────────
+
+def _ask(path, body=None, app=APP, timeout=30):
+    data = None if body is None else json.dumps(body).encode()
+    try:
+        with urllib.request.urlopen(urllib.request.Request(app + path, data, {"Content-Type": "application/json"}), timeout=timeout) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            why = json.load(e).get("error")
+        except (ValueError, AttributeError):
+            why = None
+        raise WeatherError(f"The weather app says: {why}" if why else f"The weather app answered with error {e.code}.")
+    except (urllib.error.URLError, OSError):
+        raise NothingThere("The weather app is not open, or its API is stopped")
+
+
+def options(twin="berth-twin", app=APP):
+    """What can be chosen: the sites, for each the real weather and its scenarios, and the week that was sent last."""
+    sites = []
+    for s in _ask("/sites", app=app):
+        if not s.get("ready"):
+            continue
+        kinds = [{"scenario": "real", "name": "Real weather", "strength": 1, "first": 2000, "last": 2025}]
+        for c in _ask(f"/sites/{urllib.parse.quote(s['site'])}/scenarios", app=app):
+            kinds += [{"scenario": c["scenario"], "name": c["name"] + (f" | {k:g}x" if len(c["strengths"]) > 1 or k != 1 else ""),
+                       "strength": k, "first": 0, "last": c["years"] - 1} for k in c["strengths"]]
+        sites.append({"site": s["site"], "kinds": kinds})
+    try:
+        last = fetch(twin, app)
+        now_ = {"site": last["site"], "scenario": last["scenario"], "strength": last["strength"] or 1, "year": last["year"], "start": last["start_local"][:5]}
+    except (WeatherError, KeyError):
+        now_ = {}
+    return {"sites": sites, "last": now_}
+
+
+def storms_of(site, scenario, strength, year, twin="berth-twin", app=APP):
+    """The typhoons of one year, each with a start date two days before it is closest (in the twin's time zone)."""
+    offset = next((t["utc_offset"] for t in _ask("/twins", app=app) if t["twin"] == twin), 0)
+    q = urllib.parse.quote
+    out = []
+    for s in _ask(f"/sites/{q(site)}/scenarios/{q(scenario)}/years/{int(year)}?strength={float(strength):g}", app=app)["storms"]:
+        closest = datetime(2001, 1, 1) + timedelta(hours=s["closest_hour"] + offset)
+        start = max(closest - timedelta(days=2), datetime(2001, 1, 2))
+        out.append({"storm": s["storm"], "closest": f"{closest:%m-%d}", "start": f"{start:%m-%d}", "max_level": s["max_level"]})
+    return out
+
+
+def choose(pick, hours, twin="berth-twin", app=APP):
+    """Send the chosen week to this twin, as "Send to twin" in the app does, and collect it."""
+    _ask(f"/twins/{twin}/send", {k: pick[k] for k in ("site", "scenario", "strength", "year", "start")} | {"hours": hours}, app)
+    return collect(twin, app)

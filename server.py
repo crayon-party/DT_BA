@@ -47,6 +47,7 @@ Docs (auto-generated):
 from __future__ import annotations
 
 import argparse
+import copy
 import csv
 import io
 import random
@@ -361,6 +362,7 @@ class Session:
         self.known_week = _weather           # only a week sent after this moment changes the run
         self.seen: List[int] = []            # the level of every half hour so far
         self.weather_version = 0             # goes up when the weather ahead changes
+        self.before_event = None             # to undo the last weather event
         self.sim.alpha  = alpha
         self.sim.beta   = beta
         self.sim.gamma  = gamma
@@ -394,6 +396,16 @@ class Session:
         self.sim.gamma = gamma
         self.sim.delta = delta
 
+    def remember(self):
+        """Keep the simulation as it is now, so the next weather event can be undone."""
+        same = [x for x in (getattr(self.sim, "policy", None), getattr(self.sim, "weather", None)) if x is not None]
+        self.before_event = (copy.deepcopy(self.sim, {id(x): x for x in same}), list(self.seen))
+
+    def undo(self):
+        self.sim, self.seen = self.before_event
+        self.before_event = None
+        self.weather_version += 1
+
     def follow_weather(self):
         """A running simulation goes on in a newly sent week, from its current half hour."""
         if _weather is None or self.known_week is _weather or not hasattr(self.sim, "use_weather"):
@@ -410,7 +422,8 @@ class Session:
 
     def snapshot(self) -> Dict[str, Any]:
         snap = snapshot_to_dict(self.sim, self.session_id, self.horizon_h)
-        snap.update(horizon_h=self.horizon_h, mode=self.mode, feed=_app_on, weather_version=self.weather_version)
+        snap.update(horizon_h=self.horizon_h, mode=self.mode, seed=self.seed, feed=_app_on, weather_version=self.weather_version,
+                    weights=[self.sim.alpha, self.sim.beta, self.sim.gamma, self.sim.delta])
         if self.weather:                                        # the last simulated tick; its level can differ if the operator set one
             snap["weather"] = {"site": self.weather["site"], **weather_link.now(self.weather, self.sim.t - 1)}
         return snap
@@ -455,6 +468,12 @@ class UnityState(BaseModel):
                                                    description="Reuse this ID (or new UUID)")
     same_weather_as:  Optional[str]        = Field(None,
                                                    description="Reset: the session to repeat, with the same weather, also when the weather app is closed")
+    weather:          Optional[str]        = Field(None, pattern="^(random|feed)$",
+                                                   description="'random', or 'feed' for the week in weather_pick; left out: the week sent last from the app, if it is open")
+    weather_pick:     Optional[Dict[str, Any]] = Field(None,
+                                                   description='e.g. {"site":"A","scenario":"real","strength":1,"year":2003,"start":"09-10"}')
+    weights:          Optional[List[float]] = Field(None, min_length=4, max_length=4,
+                                                   description="Starting priorities: shifting, fatigue, delay, emissions")
 
 
 class StepRequest(BaseModel):
@@ -597,9 +616,13 @@ def init_scenario(state: UnityState):
         return {"session_id": sid, "reused": True,
                 "state": _sessions[sid].snapshot()}
 
+    if state.weather == "feed":
+        pick_weather(state.weather_pick or {}, state.horizon_h)
     refresh_weather(now=True)
     before = _sessions.get(state.same_weather_as or "")
-    weather = before.weather if before else _weather if _week_there else None
+    weather = before.weather if before else None if state.weather == "random" else _weather if _week_there else None
+    total = sum(state.weights or [])
+    alpha, beta, gamma, delta = [w / total for w in state.weights] if total > 0 else [0.25] * 4
     scenario = state.scenario if state.scenario else build_scenario(
         state.horizon_h, state.seed, state.vessel_counts)
 
@@ -610,6 +633,7 @@ def init_scenario(state: UnityState):
             horizon_h=state.horizon_h,
             seed=state.seed,
             mode=mode_name(state.mode),
+            alpha=alpha, beta=beta, gamma=gamma, delta=delta,
             weather=weather,
         )
     except ValueError as e:
@@ -684,6 +708,39 @@ def step_forward(req: StepRequest):
         return {"finished": session.sim.t >= session.horizon_h * 2, "state": session.snapshot()}
     except Exception as e:
         raise HTTPException(500, str(e))
+
+
+def pick_weather(pick: Dict[str, Any], hours: int) -> None:
+    """Have the weather app send the chosen week, for a new scenario."""
+    global _weather, _weather_seen, _week_there
+    try:
+        week = weather_link.choose(pick, hours)
+        if week["steps"] < hours * 2:
+            raise weather_link.WeatherError(f"The weather ends after {week['hours']} h, before the run does. Pick an earlier start date")
+    except KeyError as e:
+        raise HTTPException(400, f"The weather needs a {e.args[0]}")
+    except weather_link.WeatherError as e:
+        raise HTTPException(400, str(e))
+    _weather, _weather_seen, _week_there = week, week.get("sent"), True
+    log_weather()
+
+
+@app.get("/weather/options", tags=["Weather app"])
+def weather_options():
+    """The sites and scenarios of the weather app, for the New scenario window."""
+    try:
+        return weather_link.options()
+    except weather_link.WeatherError as e:
+        raise HTTPException(503, str(e))
+
+
+@app.get("/weather/storms", tags=["Weather app"])
+def weather_storms(site: str, scenario: str, year: int, strength: float = 1.0):
+    """The typhoons in one year, to pick a start date."""
+    try:
+        return {"storms": weather_link.storms_of(site, scenario, strength, year)}
+    except weather_link.WeatherError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.post("/weather/collect", tags=["Weather app"])
@@ -769,6 +826,8 @@ def set_weather_event(req: WeatherEventRequest):
 
     old_level = sim.weather_level
 
+    session.remember()
+
     # ── Force weather ─────────────────────────────────────────────────────────
     ticks = int(req.duration_h * 2)
     sim.weather_level  = req.level
@@ -787,13 +846,13 @@ def set_weather_event(req: WeatherEventRequest):
     for v in sim.scenario:                                      # due to arrive, or waiting for a berth
         if "act_dep" not in v and v["arr"] < end and new_level > VESSEL_SPECS[v["type"]]["weather_limit"]:
             affected.append({"id": v["id"], "type": v["type"], "action": "arrival_delayed",
-                             "from": v["arr"] // 2, "to": end // 2})
+                             "from": v["arr"] / 2, "to": end / 2})
 
     for pier, layers in sim.berths.items():                     # berthed, due to leave
         for l_idx, v in enumerate(layers):
             if v and v["act_dep"] < end and new_level > VESSEL_SPECS[v["type"]]["weather_limit"]:
                 affected.append({"id": v["id"], "type": v["type"], "action": "departure_delayed",
-                                 "pier": pier, "layer": l_idx, "from": v["act_dep"] // 2, "to": end // 2})
+                                 "pier": pier, "layer": l_idx, "from": v["act_dep"] / 2, "to": end / 2})
 
     # ── Snapshot AFTER ───────────────────────────────────────────────────────
     metrics_after = {
@@ -827,6 +886,20 @@ def set_weather_event(req: WeatherEventRequest):
         "metrics_after":  metrics_after,
         "state":          session.snapshot(),
     }
+
+
+class SessionRequest(BaseModel):
+    session_id: str
+
+
+@app.post("/undo_weather_event", tags=["Simulation"])
+def undo_weather_event(req: SessionRequest):
+    """Take the session back to the moment before the last weather event."""
+    session = _get_session(req.session_id)
+    if session.before_event is None:
+        raise HTTPException(400, "There is no weather event to undo")
+    session.undo()
+    return {"ok": True, "state": session.snapshot()}
 
 
 @app.post("/set_weights", tags=["Simulation"])

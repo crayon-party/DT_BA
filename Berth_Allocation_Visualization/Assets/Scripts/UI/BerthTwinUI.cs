@@ -12,10 +12,11 @@ using UnityEngine.UIElements;
 ///
 ///   Step 1, this file: header, status bar, play controls, week timeline.
 ///   Step 2, BerthTwinPanels.cs: vessels, tugs, who can move, storm warning.
+///   Step 3, BerthTwinScenario.cs: Scenario tab and New scenario window (sliders and other parts: BerthTwinParts.cs).
 ///   Look:   UI/BerthTwin/Resources/BerthTwin/Main.uxml and BerthTwin.uss
 ///   Data:   BerthController.OnStateUpdate, and GET /timeline/{session} for the week's weather
 ///
-/// The old Canvas stays in the scene. While this runs, its bars are hidden and its operator panel opens from "Scenario".
+/// The old Canvas stays in the scene. While this runs, its bars and its operator panel are hidden.
 /// To go back to the old screen, switch USE_NEW_UI to false.
 /// </summary>
 public class BerthTwinUI : MonoBehaviour
@@ -43,7 +44,6 @@ public class BerthTwinUI : MonoBehaviour
     private PanelSettings _panel;
     private Camera _camera;
     private Rect _cameraRect;
-    private GameObject _oldPanel;
 
     private VisualElement _root, _track, _days, _levelBar, _moves, _now, _level, _message;
     private Label _time, _timeDetail, _levelName, _weatherDetail, _berths, _waiting, _shifting, _fatigue, _delay, _emissions, _messageText;
@@ -57,6 +57,7 @@ public class BerthTwinUI : MonoBehaviour
     private int[] _weather = Array.Empty<int>();
     private BerthTwinPanels.Storm[] _storms = Array.Empty<BerthTwinPanels.Storm>();
     private BerthTwinPanels _panels;
+    private BerthTwinScenario _scenario;
     private VisualElement _mark;
     private bool _asking;
     private string _movesShown = "";
@@ -85,7 +86,7 @@ public class BerthTwinUI : MonoBehaviour
         panel.name = "Berth twin panel";
         panel.themeStyleSheet = theme;
         panel.scaleMode = PanelScaleMode.ConstantPixelSize;
-        panel.sortingOrder = 5;                                     // above the old Canvas (0), below its operator panel (10)
+        panel.sortingOrder = 5;                                     // above the old Canvas (0)
 
         var holder = new GameObject("Berth Twin UI");
         holder.SetActive(false);                                    // so the document starts with its settings in place
@@ -132,7 +133,6 @@ public class BerthTwinUI : MonoBehaviour
         OnClick("play", PlayOrPause);
         OnClick("step", StepOnce);
         OnClick("reset", () => _twin.OnResetButtonClick());
-        OnClick("scenario", () => { if (_oldPanel != null) _oldPanel.SetActive(true); });
         foreach (int s in SPEEDS)
         {
             int speed = s;
@@ -142,6 +142,7 @@ public class BerthTwinUI : MonoBehaviour
         _track.RegisterCallback<GeometryChangedEvent>(_ => DrawTimeline());
         _panels = new BerthTwinPanels(_root);
         _panels.ShowStorm += MarkStorm;
+        _scenario = new BerthTwinScenario(_root, _twin, Say);
         PutOldScreenAway();
 
         _twin.OnStateUpdate += Show;
@@ -168,27 +169,15 @@ public class BerthTwinUI : MonoBehaviour
         _root.Q(part).AddManipulator(new Clickable(action));
     }
 
-    // Hides the old bars. The operator panel moves to a canvas above this screen, so it can still be opened.
+    // Hides the old bars and the old operator panel
     private void PutOldScreenAway()
     {
         GameObject old = GameObject.Find("Canvas");
         if (old != null)
         {
-            Transform panel = old.transform.Find("Operator Panel");
             foreach (Transform child in old.transform)
-                if (child != panel && !child.name.EndsWith("Tint"))
+                if (!child.name.EndsWith("Tint"))
                     child.gameObject.SetActive(false);
-
-            if (panel != null)
-            {
-                var above = new GameObject("Old operator panel", typeof(Canvas), typeof(UnityEngine.UI.CanvasScaler), typeof(UnityEngine.UI.GraphicRaycaster));
-                var canvas = above.GetComponent<Canvas>();
-                canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-                canvas.sortingOrder = 10;
-                panel.SetParent(above.transform, false);
-                _oldPanel = panel.gameObject;
-                _oldPanel.SetActive(false);
-            }
         }
 
         _camera = Camera.main != null ? Camera.main : FindFirstObjectByType<Camera>();
@@ -278,6 +267,7 @@ public class BerthTwinUI : MonoBehaviour
         DrawNow();
         DrawMoves();
         ShowPanels();
+        _scenario.Show(s);
     }
 
     private void ShowPanels()
@@ -512,7 +502,7 @@ public class BerthTwinUI : MonoBehaviour
     // Texts
     // =========================================================================
 
-    private static string Clock(int tick)
+    public static string Clock(int tick)
     {
         int minutes = tick * 30;
         return $"Day {minutes / 1440 + 1} | {minutes / 60 % 24:00}:{minutes % 60:00}";
