@@ -88,6 +88,20 @@ public class SimSnapshot
     public Metrics metrics;
     public BerthSlot[] berths;
     public VesselStatus[] vessels;
+    public AppWeather weather;       // only when the week comes from the weather app; otherwise site is empty
+}
+
+/// <summary>This half hour in the week sent from the weather app.</summary>
+[Serializable]
+public class AppWeather
+{
+    public string site;              // "A"
+    public string local;             // "09-12 22:00"
+    public float wind_kt;
+    public float gust_kt;
+    public float hs_m;
+    public int level;
+    public string storm;
 }
 
 [Serializable]

@@ -22,7 +22,7 @@ Endpoints
   POST   /init_scenario               Create (or re-init) a session from Unity state
   GET    /state/{session_id}          Full snapshot for a session
   POST   /step_forward                Advance one session by N ticks
-  POST   /weather/collect             Collect the week sent from the weather app
+  POST   /weather/collect             Collect the week sent from the weather app again (new weeks are picked up by themselves)
   GET    /weather                     What new simulations will use
   DELETE /weather                     Back to random weather
   POST   /set_weather                 Inject weather event into a session
@@ -100,6 +100,36 @@ import weather_link
 
 # The week collected from the weather app. None: weather is random, as before.
 _weather: Optional[Dict[str, Any]] = None
+_weather_seen: Any = None        # when the last week that was looked at was sent
+_weather_asked: float = 0.0      # when the app was last asked
+WEATHER_EVERY_S = 2.0
+
+
+def refresh_weather(now: bool = False) -> None:
+    """Pick up a newly sent week from the weather app, if there is one. Without the app nothing changes."""
+    global _weather, _weather_seen, _weather_asked
+    if not now and time.time() - _weather_asked < WEATHER_EVERY_S:
+        return
+    _weather_asked = time.time()
+    try:
+        week = weather_link.fetch(timeout=1)
+        sent = week.get("sent") if isinstance(week, dict) else None
+        if sent == _weather_seen:
+            return
+        _weather_seen = sent
+        _weather = weather_link.check(week)
+        log_weather()
+    except weather_link.NothingThere:
+        pass
+    except weather_link.WeatherError as e:
+        print(f"[naval-api] WEATHER | not used: {e}")
+
+
+def log_weather() -> None:
+    s = weather_link.summary(_weather)
+    bad = {k: v for k, v in s["hours_at_level"].items() if k != "0" and v}
+    print(f"[naval-api] WEATHER | site {s['site']}, {s['scenario']}, from {s['start']}, {s['hours']:g} h | "
+          + (f"hours at level {bad}" if bad else "clear all week, so nothing will change in the twin"))
 
 
 # ===========================================================================
@@ -183,8 +213,8 @@ OLD_MODES = {"CMOS_OLD": "GA", "FCFS_OLD": "FCFS"}
 
 
 def mode_name(mode: str) -> str:
-    """"GA" is the former name of CMOS_OLD; scenes saved in Unity may still send it."""
-    return "CMOS_OLD" if mode == "GA" else mode
+    """"GA" is what scenes saved in Unity may still send for CMOS."""
+    return "CMOS" if mode == "GA" else mode
 
 
 def make_sim(scenario: List[Dict], mode: str, horizon_h: int, seed: int, weather_prob: Optional[float] = None,
@@ -317,6 +347,7 @@ class Session:
         self.mode       = mode
         self.sim        = make_sim(scenario, mode, horizon_h, seed, weather=_weather)
         self.weather    = _weather if getattr(self.sim, "weather", None) else None
+        self.refused    = None
         self.sim.alpha  = alpha
         self.sim.beta   = beta
         self.sim.gamma  = gamma
@@ -329,6 +360,19 @@ class Session:
         self.sim.beta  = beta
         self.sim.gamma = gamma
         self.sim.delta = delta
+
+    def follow_weather(self):
+        """A running simulation goes on in a newly sent week, from its current half hour."""
+        if _weather is None or self.weather is _weather or not hasattr(self.sim, "use_weather"):
+            return
+        try:
+            self.sim.use_weather(weather_link.levels(_weather))
+            self.weather = _weather
+            print(f"[naval-api] SESSION {self.session_id[:8]}... | new weather from hour {self.sim.t / 2:g}")
+        except ValueError as e:
+            if self.refused is not _weather:
+                self.refused = _weather
+                print(f"[naval-api] SESSION {self.session_id[:8]}... | keeps its weather: {e}")
 
     def snapshot(self) -> Dict[str, Any]:
         snap = snapshot_to_dict(self.sim, self.session_id, self.horizon_h)
@@ -516,6 +560,7 @@ def init_scenario(state: UnityState):
         return {"session_id": sid, "reused": True,
                 "state": _sessions[sid].snapshot()}
 
+    refresh_weather(now=True)
     scenario = state.scenario if state.scenario else build_scenario(
         state.horizon_h, state.seed, state.vessel_counts)
 
@@ -581,6 +626,8 @@ def step_forward(req: StepRequest):
     Returns snapshot_to_dict — Unity parses this and calls UpdateVisualization().
     """
     session = _get_session(req.session_id)
+    refresh_weather()
+    session.follow_weather()
     if session.sim.t >= session.horizon_h * 2:
         return {"finished": True, "state": session.snapshot()}
     try:
@@ -596,19 +643,19 @@ def step_forward(req: StepRequest):
 @app.post("/weather/collect", tags=["Weather app"])
 def collect_weather(twin: str = Query("berth-twin", pattern="^[a-z0-9-]+$", description="the twin's name in the weather app's link")):
     """
-    Collect the week that was sent to this twin in the weather app.
+    Collect the week that was sent to this twin in the weather app, and say why if that is not possible.
 
-    Every simulation started after this runs in it, whichever scheduler is used, until DELETE /weather.
-    A running simulation keeps the weather it started with.
+    Not needed normally: the twin picks up a newly sent week by itself, for new and running simulations.
+    Use it to load the same week again after DELETE /weather.
     """
-    global _weather
+    global _weather, _weather_seen
     try:
         _weather = weather_link.collect(twin)
     except weather_link.WeatherError as e:
         raise HTTPException(409, str(e))
-    s = weather_link.summary(_weather)
-    print(f"[naval-api] WEATHER | site {s['site']}, {s['scenario']}, from {s['start']}, {s['hours']:g} h | hours at level {s['hours_at_level']}")
-    return {"ok": True, "weather": s}
+    _weather_seen = _weather.get("sent")
+    log_weather()
+    return {"ok": True, "weather": weather_link.summary(_weather)}
 
 
 @app.get("/weather", tags=["Weather app"])
@@ -619,7 +666,7 @@ def get_weather():
 
 @app.delete("/weather", tags=["Weather app"])
 def forget_weather():
-    """Back to random weather for new simulations."""
+    """Back to random weather for new simulations, until a new week is sent."""
     global _weather
     _weather = None
     return {"ok": True, "source": "random"}
@@ -794,6 +841,7 @@ def run_full(req: RunFullRequest):
     solver: "RL" | "CMOS" | "FCFS" | "ALL" (these three, same rules) | "CMOS_OLD" | "FCFS_OLD" (older rules)
     Use /init_scenario + /step_forward for frame-by-frame control.
     """
+    refresh_weather(now=True)
     scenario = req.vessels or build_scenario(req.horizon_h, req.seed)
 
     def _run(mode: str) -> Dict[str, Any]:

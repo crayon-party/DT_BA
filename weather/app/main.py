@@ -724,7 +724,7 @@ class Window:
             menu = [ft.PopupMenuButton(ft.Row([T(f"{len(every)} this year", 12, 6), ft.Icon(ft.Icons.ARROW_DROP_DOWN, size=18, color=C["text"])], spacing=0, tight=True), tooltip="", bgcolor=C["panel"],
                                        items=[ft.PopupMenuItem(T(f"{s['storm']}  |  {when(s['closest_hour'])}", 13), on_click=lambda e, h=s["closest_hour"]: self.go(day=h // 24 - 3), height=36) for s in every])]
         if not here:
-            text = "No typhoon this week." if every or d["year"]["scenario"] != "real" else "Real years have no storm labels."
+            text = "No typhoon this week."
             return panel("Typhoon", [T(text, 13, c="soft")], menu, expand=True)
         s = max(here, key=lambda x: x["peak_gust_kt"])
         w = s["warnings"]["24"]

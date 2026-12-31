@@ -95,10 +95,7 @@ class PolicyScheduler(NavalBerthEnv):
         super().__init__(horizon_h=horizon_h, weather_prob=weather_prob, lunch_break=False)
         self.initial_scenario = [dict(v) for v in scenario]
         self.mode, self.seed = mode, seed
-        if weather is not None and len(weather) < self.T_ticks:
-            raise ValueError(f"the weather covers {len(weather) / 2:g} h, but the simulation runs {horizon_h} h: "
-                             "send a longer piece, or shorten the simulation")
-        self.weather = weather
+        self.use_weather(weather)
         self.alpha = self.beta = self.gamma = self.delta = 0.25   # operator weights: only CMOS uses them
         self.policy = load_agent(agent) if mode == "RL" else GreedyPolicy() if mode == "CMOS" else FCFSPolicy()
         self.reset()
@@ -138,6 +135,13 @@ class PolicyScheduler(NavalBerthEnv):
                 while end < len(self.weather) and self.weather[end] == lv:
                     end += 1
                 self.weather_level, self.weather_rem = lv, end - self.t - 1
+
+    def use_weather(self, levels):
+        """The level of every tick, from now on. None: random weather."""
+        if levels is not None and len(levels) < self.T_ticks:
+            raise ValueError(f"the weather covers {len(levels) / 2:g} h, but the simulation runs {self.T_ticks // 2} h: "
+                             "send a longer piece, or shorten the simulation")
+        self.weather = levels
 
     def hold_weather(self, level, ticks):
         """The operator sets a level for some ticks; after that the loaded weather goes on."""

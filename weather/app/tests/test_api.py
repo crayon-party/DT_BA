@@ -140,3 +140,8 @@ def test_delete_a_site_and_put_it_back():
     assert not (TMP / "data/N").exists() and not (TMP / "results/N").exists() and c.post("/sites/N/restore").status_code == 404
     assert c.get("/sites/T").status_code == 200 and (TMP / "data/T/weather.csv").exists()
     (TMP / "sites.json").write_text(before)
+
+
+def test_real_years_name_their_typhoons():
+    ep = api.m.episode("T", "real", year=2001, start="07-26", hours=168, step_minutes=30, utc_offset=9)
+    assert [s["storm"] for s in ep["storms"]] == ["TEST 2001"] and ep["storms"][0]["closest_local"] == "07-28 17:00"

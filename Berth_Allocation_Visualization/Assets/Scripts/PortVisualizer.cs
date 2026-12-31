@@ -150,6 +150,29 @@ public class PortVisualizer : MonoBehaviour
             shipView.transform.rotation = anchorageOrigin.rotation * Quaternion.Euler(0, 90, 0);        }
     }
  
+    private TMP_Text weatherDetailText;
+
+    // A small line under the status bar, made here because the bar has no room for it
+    private void ShowWeatherDetail(string detail)
+    {
+        if (weatherDetailText == null)
+        {
+            if (string.IsNullOrEmpty(detail)) return;
+            weatherDetailText = Instantiate(weatherText, weatherText.transform);
+            weatherDetailText.name = "WeatherDetail";
+            weatherDetailText.fontSize = 11f;
+            weatherDetailText.textWrappingMode = TextWrappingModes.NoWrap;
+            weatherDetailText.raycastTarget = false;
+            RectTransform r = weatherDetailText.rectTransform;
+            r.anchorMin = r.anchorMax = r.pivot = new Vector2(0f, 0.5f);
+            r.sizeDelta = new Vector2(240f, 18f);
+            r.anchoredPosition = new Vector2(0f, -30f);
+            r.localScale = Vector3.one;
+            r.localRotation = Quaternion.identity;
+        }
+        weatherDetailText.text = detail ?? "";
+    }
+
     private void UpdateGlobalUI(StateMessage state)
     {
         // ── Time — convert hours to Day X  HH:MM ─────────────────────────────
@@ -166,6 +189,7 @@ public class PortVisualizer : MonoBehaviour
         {
             string name    = WeatherNames[Mathf.Clamp(state.weather, 0, 3)];
             weatherText.text = $"Weather: {name}";
+            ShowWeatherDetail(state.weather_detail);
         }
  
         // ── Night / Day ───────────────────────────────────────────────────────

@@ -6,6 +6,7 @@ public class StateMessage {
     public string type;
     public int time;
     public int weather;
+    public string weather_detail;   // where the weather comes from, shown under the status bar
     public bool is_night;
     public bool is_lunch;
     public ShipState[] ships;

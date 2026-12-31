@@ -173,6 +173,18 @@ def _pool_file(site):
     return (have or sorted(site.results_dir.glob("storm_pool*.csv")) or [None])[0]
 
 
+def _real_storm_log(site):
+    """The real typhoons as (year, storm, hour of the model year), or None if the site has no storm list."""
+    p = _pool_file(site)
+    if p is None:
+        return None
+    d = pd.read_csv(p)
+    t = pd.to_datetime(d.closest_approach)
+    d, t = d[~((t.dt.month == 2) & (t.dt.day == 29))], t[~((t.dt.month == 2) & (t.dt.day == 29))]
+    day = t.dt.dayofyear - (t.dt.is_leap_year & (t.dt.month > 2)).astype(int)
+    return pd.DataFrame(dict(year=t.dt.year, storm=d.storm, hour_of_year=(day - 1) * 24 + t.dt.hour))
+
+
 def storms(label):
     """The typhoons that passed near the site in 2000-2025, strongest wind first."""
     site = load_site(label)
@@ -276,7 +288,7 @@ class Scenario:
         self.real = scenario == "real"
         if self.real:
             self.first, self.last = FIRST, LAST
-            self.log, self.window = None, 48
+            self.log, self.window = _real_storm_log(self.site), 48
             return
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", scenario) or ".." in scenario:
             raise ModelError("unknown scenario", 404)
@@ -304,7 +316,7 @@ class Scenario:
         return wex.rounded(real_years(self.site, y, y)[0] if self.real else self.arr[y])
 
     def storm_rows(self, y):
-        if self.real:
+        if self.log is None:
             return None
         return self.log[self.log.year == y].assign(year=0).reset_index(drop=True)
 

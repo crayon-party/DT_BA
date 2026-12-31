@@ -194,6 +194,7 @@ public class BerthController : AllocatorAPIClient
         {
             time = (int)snap.time_h,
             weather = snap.weather_level,
+            weather_detail = WeatherDetail(snap.weather),
             is_night = IsNight(snap.tick),
             is_lunch = IsLunch(snap.tick),
             ships = ships,
@@ -205,6 +206,16 @@ public class BerthController : AllocatorAPIClient
                 delay = snap.metrics.delay,
             },
         };
+    }
+
+    // "Site A | 12 Sep 22:00 | 51 kt", or "Random weather" when no week was sent from the weather app
+    private static string WeatherDetail(AppWeather w)
+    {
+        if (w == null || string.IsNullOrEmpty(w.site)) return "Random weather";
+        var english = System.Globalization.CultureInfo.InvariantCulture;
+        string when = System.DateTime.TryParseExact("2001-" + w.local, "yyyy-MM-dd HH:mm", english,
+            System.Globalization.DateTimeStyles.None, out var t) ? t.ToString("d MMM HH:mm", english) : w.local;
+        return $"Site {w.site} | {when} | {Mathf.RoundToInt(w.wind_kt)} kt";
     }
 
     protected override void UpdateVisualization(SimSnapshot snap)

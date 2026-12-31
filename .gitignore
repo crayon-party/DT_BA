@@ -26,6 +26,7 @@ sysinfo.txt
 *.csproj
 *.unityproj
 *.sln
+*.slnx
 *.suo
 *.tmp
 *.user
@@ -67,3 +68,6 @@ venv310/
 /ServerData
 /[Aa]ssets/StreamingAssets/aa*
 weather/export/
+
+# UI icons are small and needed on every computer
+!Berth_Allocation_Visualization/Assets/UI/OpenBridge Icons/**/*.png

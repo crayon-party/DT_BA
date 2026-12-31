@@ -3,7 +3,7 @@ weather_link.py
 ===============
 Collects the weather that was sent to this twin in the weather app (weather/app).
 
-In the app:  Connect > Berth twin > Send to twin.   Here:  POST /weather/collect in server.py.
+In the app:  Connect > Berth twin > Send to twin.   server.py looks for it by itself (see refresh_weather there).
 
 The twin uses the weather LEVEL (0-3) of every half-hour step. Wind, gust and waves are only shown.
 """
@@ -21,18 +21,26 @@ class WeatherError(Exception):
     """A message for the person using the twin."""
 
 
-def collect(twin="berth-twin", app=APP):
+class NothingThere(WeatherError):
+    """The app is closed, or nothing was sent: normal, the twin goes on as it is."""
+
+
+def fetch(twin="berth-twin", app=APP, timeout=10):
     try:
-        with urllib.request.urlopen(f"{app}/twins/{twin}/weather", timeout=10) as r:
-            return check(json.load(r))
+        with urllib.request.urlopen(f"{app}/twins/{twin}/weather", timeout=timeout) as r:
+            return json.load(r)
     except urllib.error.HTTPError as e:
         if e.code == 404:
-            raise WeatherError(f"No weather is waiting for '{twin}'. Press 'Send to twin' in the weather app first.")
+            raise NothingThere(f"No weather is waiting for '{twin}'. Press 'Send to twin' in the weather app first.")
         raise WeatherError(f"The weather app answered with error {e.code}.")
     except (urllib.error.URLError, OSError):
-        raise WeatherError(f"The weather app does not answer at {app}. Is it open, with its API on?")
+        raise NothingThere(f"The weather app does not answer at {app}. Is it open, with its API on?")
     except ValueError:
         raise WeatherError("The weather app sent something that is not weather.")
+
+
+def collect(twin="berth-twin", app=APP):
+    return check(fetch(twin, app))
 
 
 def check(ep):
